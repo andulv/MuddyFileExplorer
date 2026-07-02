@@ -19,12 +19,35 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     private bool _busy;
     private FileExplorerItem? _currentItem;
     private IJSObjectReference? _jsModule;
+    private int _appliedRefreshToken;
+    private bool _initialized;
 
     [Parameter, EditorRequired]
     public IFileExplorerProvider Provider { get; set; } = default!;
 
     [Parameter]
     public string? InitialFolderId { get; set; }
+
+    /// <summary>
+    /// Folder the explorer should display. Reactive: changing this value loads the
+    /// folder. When null, falls back to <see cref="InitialFolderId"/> on first render.
+    /// </summary>
+    [Parameter]
+    public string? SelectedFolderId { get; set; }
+
+    /// <summary>
+    /// Item to highlight/select. Reactive. When set, the containing folder is derived
+    /// and loaded if necessary, then the item is selected.
+    /// </summary>
+    [Parameter]
+    public string? SelectedItemId { get; set; }
+
+    /// <summary>
+    /// Monotonic token the parent increments to force a reload of the current folder
+    /// (e.g. after mutating it externally). The explorer reloads when this changes.
+    /// </summary>
+    [Parameter]
+    public int RefreshToken { get; set; }
 
     [Parameter]
     public bool Dense { get; set; } = true;
@@ -83,10 +106,77 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     [Inject]
     private IJSRuntime JsRuntime { get; set; } = default!;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        _currentFolderId = InitialFolderId;
-        await LoadFolderAsync(_currentFolderId);
+        if (Provider is null)
+        {
+            return;
+        }
+
+        var desiredFolder = ResolveDesiredFolder();
+        var folderChanged = !string.Equals(desiredFolder, _currentFolderId, StringComparison.Ordinal);
+        var refreshRequested = RefreshToken != _appliedRefreshToken;
+
+        // First run must always load, even when the desired folder is null (root)
+        // and _currentFolderId is also null — otherwise the listing never appears.
+        if (!_initialized || folderChanged || refreshRequested)
+        {
+            _initialized = true;
+            _appliedRefreshToken = RefreshToken;
+            await LoadFolderAsync(desiredFolder, raiseChanged: false);
+        }
+
+        if (SelectedItemId is not null
+            && !string.Equals(SelectedItemId, _currentItem?.Id, StringComparison.Ordinal))
+        {
+            await ApplyItemSelectionAsync(SelectedItemId, raiseChanged: false);
+        }
+    }
+
+    private string? ResolveDesiredFolder()
+    {
+        if (SelectedItemId is not null)
+        {
+            var parentFolder = Path.GetDirectoryName(SelectedItemId)?.Replace('\\', '/');
+            if (!string.IsNullOrWhiteSpace(parentFolder))
+            {
+                return parentFolder;
+            }
+        }
+
+        return SelectedFolderId ?? InitialFolderId;
+    }
+
+    private async Task ApplyItemSelectionAsync(string itemId, bool raiseChanged)
+    {
+        var item = _listing?.Items.FirstOrDefault(i => string.Equals(i.Id, itemId, StringComparison.Ordinal));
+        if (item is null)
+        {
+            return;
+        }
+
+        _currentItem = item;
+        _selectedItems.Clear();
+        _selectedItems.Add(item);
+
+        if (raiseChanged)
+        {
+            await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(_currentItem));
+            await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
+        }
+    }
+
+    private static async Task TryInvokeAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch
+        {
+            // Parent callback errors must never corrupt explorer state or surface
+            // as a misleading explorer load/operation failure.
+        }
     }
 
     private IEnumerable<FileExplorerItem> FilteredItems
@@ -181,11 +271,12 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
     };
 
-    private async Task LoadFolderAsync(string? folderId)
+    private async Task LoadFolderAsync(string? folderId, bool raiseChanged)
     {
         _busy = true;
         _error = null;
         _operationText = "Loading...";
+        await InvokeAsync(StateHasChanged);
 
         try
         {
@@ -194,8 +285,6 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             _selectedItems.Clear();
             _currentItem = null;
             _operationText = "Ready";
-            await SelectedItemsChanged.InvokeAsync(_selectedItems);
-            await CurrentFolderChanged.InvokeAsync(_currentFolderId);
         }
         catch (Exception ex)
         {
@@ -205,12 +294,21 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         finally
         {
             _busy = false;
+            await InvokeAsync(StateHasChanged);
+        }
+
+        // Spinner is already off before parent work runs, so a slow/throwing
+        // parent callback can never leave the explorer stuck in a busy state.
+        if (raiseChanged)
+        {
+            await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
+            await TryInvokeAsync(() => CurrentFolderChanged.InvokeAsync(_currentFolderId));
         }
     }
 
-    public Task RefreshAsync() => LoadFolderAsync(_currentFolderId);
+    public Task RefreshAsync() => LoadFolderAsync(_currentFolderId, raiseChanged: true);
 
-    public Task NavigateToFolderAsync(string? folderId) => LoadFolderAsync(folderId);
+    public Task NavigateToFolderAsync(string? folderId) => LoadFolderAsync(folderId, raiseChanged: true);
 
     /// <summary>
     /// Programmatically navigates to the parent folder for the item and selects it.
@@ -218,23 +316,20 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     public async Task NavigateToItemAsync(string itemId)
     {
         var folderId = Path.GetDirectoryName(itemId)?.Replace('\\', '/');
-        await LoadFolderAsync(string.IsNullOrWhiteSpace(folderId) ? null : folderId);
+        var desired = string.IsNullOrWhiteSpace(folderId) ? null : folderId;
 
-        var item = _listing?.Items.FirstOrDefault(i => string.Equals(i.Id, itemId, StringComparison.Ordinal));
-        if (item is not null)
+        if (!string.Equals(desired, _currentFolderId, StringComparison.Ordinal))
         {
-            _currentItem = item;
-            _selectedItems.Clear();
-            _selectedItems.Add(item);
-            await SelectedItemsChanged.InvokeAsync(_selectedItems);
-            await CurrentItemChanged.InvokeAsync(_currentItem);
+            await LoadFolderAsync(desired, raiseChanged: true);
         }
+
+        await ApplyItemSelectionAsync(itemId, raiseChanged: true);
     }
 
     private async Task RowClickedAsync(DataGridRowClickEventArgs<FileExplorerItem> args)
     {
         _currentItem = args.Item;
-        await CurrentItemChanged.InvokeAsync(_currentItem);
+        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(_currentItem));
 
         if (args.MouseEventArgs.Detail >= 2)
         {
@@ -253,18 +348,18 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             _selectedItems.Add(item);
         }
 
-        await SelectedItemsChanged.InvokeAsync(_selectedItems);
+        await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
     }
 
     private async Task OpenItemAsync(FileExplorerItem item)
     {
         if (item.IsDirectory)
         {
-            await LoadFolderAsync(item.Id);
+            await LoadFolderAsync(item.Id, raiseChanged: true);
             return;
         }
 
-        await ItemOpened.InvokeAsync(new FileExplorerItemEventArgs(item));
+        await TryInvokeAsync(() => ItemOpened.InvokeAsync(new FileExplorerItemEventArgs(item)));
     }
 
     private async Task CreateFolderAsync()
@@ -305,8 +400,8 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         _currentItem = item;
         _selectedItems.Clear();
         _selectedItems.Add(item);
-        await CurrentItemChanged.InvokeAsync(_currentItem);
-        await SelectedItemsChanged.InvokeAsync(_selectedItems);
+        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(_currentItem));
+        await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
     }
 
     private async Task RenameAsync(FileExplorerItem item)
@@ -374,13 +469,13 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             await module.InvokeVoidAsync("downloadFileFromStream", download.FileName, download.ContentType, streamRef);
 
             _operationText = $"Downloaded {download.FileName}";
-            await OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs("Download", item, FileExplorerOperationResult.Ok()));
+            await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs("Download", item, FileExplorerOperationResult.Ok())));
         }
         catch (Exception ex)
         {
             _error = ex.Message;
             _operationText = "Download failed";
-            await OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs("Download", item, FileExplorerOperationResult.Fail(ex.Message)));
+            await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs("Download", item, FileExplorerOperationResult.Fail(ex.Message))));
         }
     }
 
@@ -433,7 +528,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             upload.Status = result.Success ? FileExplorerUploadStatus.Complete : FileExplorerUploadStatus.Failed;
             upload.BytesUploaded = result.Success ? upload.Size : upload.BytesUploaded;
 
-            await OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs("Upload", null, result));
+            await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs("Upload", null, result)));
             StateHasChanged();
         }
 
@@ -446,6 +541,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         _busy = true;
         _error = null;
         _operationText = $"{name}...";
+        await InvokeAsync(StateHasChanged);
 
         FileExplorerOperationResult result;
         try
@@ -464,10 +560,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         finally
         {
             _busy = false;
+            await InvokeAsync(StateHasChanged);
         }
 
         _operationText = result.Success ? $"{name} complete" : $"{name} failed";
-        await OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs(name, item, result));
+        await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs(name, item, result)));
 
         if (result.Success)
         {
