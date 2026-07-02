@@ -12,15 +12,17 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     private FileExplorerFolderListing? _listing;
     private readonly HashSet<FileExplorerItem> _selectedItems = [];
     private readonly List<FileExplorerUploadItem> _uploads = [];
-    private string? _currentFolderId;
     private string? _searchText;
     private string? _error;
     private string _operationText = "Ready";
     private bool _busy;
-    private FileExplorerItem? _currentItem;
     private IJSObjectReference? _jsModule;
-    private int _appliedRefreshToken;
+    private string? _currentFolderId;
+    private FileExplorerItem? _currentItem;
     private bool _initialized;
+    private NavigationRequest? _navigationRequest;
+
+    private sealed record NavigationRequest(string? DestinationFolderId);
 
     [Parameter, EditorRequired]
     public IFileExplorerProvider Provider { get; set; } = default!;
@@ -41,13 +43,6 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     /// </summary>
     [Parameter]
     public string? SelectedItemId { get; set; }
-
-    /// <summary>
-    /// Monotonic token the parent increments to force a reload of the current folder
-    /// (e.g. after mutating it externally). The explorer reloads when this changes.
-    /// </summary>
-    [Parameter]
-    public int RefreshToken { get; set; }
 
     [Parameter]
     public bool Dense { get; set; } = true;
@@ -113,18 +108,28 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             return;
         }
 
-        var desiredFolder = ResolveDesiredFolder();
-        var folderChanged = !string.Equals(desiredFolder, _currentFolderId, StringComparison.Ordinal);
-        var refreshRequested = RefreshToken != _appliedRefreshToken;
-
-        // First run must always load, even when the desired folder is null (root)
-        // and _currentFolderId is also null — otherwise the listing never appears.
-        if (!_initialized || folderChanged || refreshRequested)
+        if (!_initialized)
         {
             _initialized = true;
-            _appliedRefreshToken = RefreshToken;
-            await LoadFolderAsync(desiredFolder, raiseChanged: false);
+            RequestFolder(SelectedItemId is not null
+                ? GetParentFolderId(SelectedItemId)
+                : SelectedFolderId ?? InitialFolderId);
         }
+        else if (SelectedItemId is not null)
+        {
+            var parentFolderId = GetParentFolderId(SelectedItemId);
+            if (!string.Equals(parentFolderId, _currentFolderId, StringComparison.Ordinal))
+            {
+                RequestFolder(parentFolderId);
+            }
+        }
+        else if (SelectedFolderId is not null
+                 && !string.Equals(SelectedFolderId, _currentFolderId, StringComparison.Ordinal))
+        {
+            RequestFolder(SelectedFolderId);
+        }
+
+        await ProcessNavigationRequestAsync(raiseChanged: false);
 
         if (SelectedItemId is not null
             && !string.Equals(SelectedItemId, _currentItem?.Id, StringComparison.Ordinal))
@@ -133,36 +138,43 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
     }
 
-    private string? ResolveDesiredFolder()
+    private void RequestFolder(string? folderId)
     {
-        if (SelectedItemId is not null)
+        _navigationRequest = new NavigationRequest(folderId);
+    }
+
+    private async Task ProcessNavigationRequestAsync(bool raiseChanged)
+    {
+        var request = _navigationRequest;
+        if (request is null)
         {
-            var parentFolder = Path.GetDirectoryName(SelectedItemId)?.Replace('\\', '/');
-            if (!string.IsNullOrWhiteSpace(parentFolder))
-            {
-                return parentFolder;
-            }
+            return;
         }
 
-        return SelectedFolderId ?? InitialFolderId;
+        _navigationRequest = null;
+        await LoadFolderAsync(request.DestinationFolderId, raiseChanged);
+    }
+
+    private static string? GetParentFolderId(string itemId)
+    {
+        var parentFolderId = Path.GetDirectoryName(itemId)?.Replace('\\', '/');
+        return string.IsNullOrWhiteSpace(parentFolderId) ? null : parentFolderId;
     }
 
     private async Task ApplyItemSelectionAsync(string itemId, bool raiseChanged)
     {
         var item = _listing?.Items.FirstOrDefault(i => string.Equals(i.Id, itemId, StringComparison.Ordinal));
-        if (item is null)
+        if (item is not null)
         {
-            return;
-        }
+            _currentItem = item;
+            _selectedItems.Clear();
+            _selectedItems.Add(item);
 
-        _currentItem = item;
-        _selectedItems.Clear();
-        _selectedItems.Add(item);
-
-        if (raiseChanged)
-        {
-            await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(_currentItem));
-            await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
+            if (raiseChanged)
+            {
+                await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(item));
+                await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
+            }
         }
     }
 
@@ -282,8 +294,8 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         {
             _listing = await Provider.ListFolderAsync(folderId);
             _currentFolderId = _listing.FolderId;
-            _selectedItems.Clear();
             _currentItem = null;
+            _selectedItems.Clear();
             _operationText = "Ready";
         }
         catch (Exception ex)
@@ -306,21 +318,28 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
     }
 
-    public Task RefreshAsync() => LoadFolderAsync(_currentFolderId, raiseChanged: true);
+    public async Task RefreshAsync()
+    {
+        RequestFolder(_currentFolderId);
+        await ProcessNavigationRequestAsync(raiseChanged: true);
+    }
 
-    public Task NavigateToFolderAsync(string? folderId) => LoadFolderAsync(folderId, raiseChanged: true);
+    public async Task NavigateToFolderAsync(string? folderId)
+    {
+        RequestFolder(folderId);
+        await ProcessNavigationRequestAsync(raiseChanged: true);
+    }
 
     /// <summary>
     /// Programmatically navigates to the parent folder for the item and selects it.
     /// </summary>
     public async Task NavigateToItemAsync(string itemId)
     {
-        var folderId = Path.GetDirectoryName(itemId)?.Replace('\\', '/');
-        var desired = string.IsNullOrWhiteSpace(folderId) ? null : folderId;
+        var folderId = GetParentFolderId(itemId);
 
-        if (!string.Equals(desired, _currentFolderId, StringComparison.Ordinal))
+        if (!string.Equals(folderId, _currentFolderId, StringComparison.Ordinal))
         {
-            await LoadFolderAsync(desired, raiseChanged: true);
+            await NavigateToFolderAsync(folderId);
         }
 
         await ApplyItemSelectionAsync(itemId, raiseChanged: true);
@@ -329,7 +348,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     private async Task RowClickedAsync(DataGridRowClickEventArgs<FileExplorerItem> args)
     {
         _currentItem = args.Item;
-        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(_currentItem));
+        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(args.Item));
 
         if (args.MouseEventArgs.Detail >= 2)
         {
@@ -355,7 +374,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     {
         if (item.IsDirectory)
         {
-            await LoadFolderAsync(item.Id, raiseChanged: true);
+            await NavigateToFolderAsync(item.Id);
             return;
         }
 
@@ -370,7 +389,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             return;
         }
 
-        await RunOperationAsync("Create folder", null, () => Provider.CreateFolderAsync(_currentFolderId, name));
+        var success = await RunOperationAsync("Create folder", null, () => Provider.CreateFolderAsync(_currentFolderId, name));
+        if (success)
+        {
+            await SelectItemByNameAsync(name, isDirectory: true);
+        }
     }
 
     private async Task CreateFileAsync()
@@ -400,7 +423,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         _currentItem = item;
         _selectedItems.Clear();
         _selectedItems.Add(item);
-        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(_currentItem));
+        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(item));
         await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
     }
 
@@ -485,6 +508,175 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             "import",
             "./_content/MuddyFileExplorer/muddyFileExplorer.js");
         return _jsModule;
+    }
+
+    private bool HasNoSelection => _selectedItems.Count == 0;
+
+    /// <summary>
+    /// Deletes every selected item that allows deletion, after a single confirmation.
+    /// </summary>
+    private async Task DeleteSelectedAsync()
+    {
+        var items = _selectedItems.Where(i => i.CanDelete).ToList();
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var message = items.Count == 1
+            ? $"Delete '{items[0].Name}'? This cannot be undone."
+            : $"Delete {items.Count} selected items? This cannot be undone.";
+        var parameters = new DialogParameters<FileExplorerConfirmDialog>
+        {
+            { dialog => dialog.Message, message },
+            { dialog => dialog.ConfirmText, "Delete" },
+            { dialog => dialog.ConfirmColor, Color.Error }
+        };
+
+        var dialog = await DialogService.ShowAsync<FileExplorerConfirmDialog>("Delete", parameters, DialogOptions());
+        var confirmed = await dialog.Result;
+        if (confirmed is null || confirmed.Canceled || confirmed.Data is not true)
+        {
+            return;
+        }
+
+        await RunBulkOperationAsync("Delete", items, item => Provider.DeleteAsync(item.Id));
+    }
+
+    /// <summary>
+    /// Moves every selected movable item to a destination chosen once via the move dialog.
+    /// </summary>
+    private async Task MoveSelectedAsync()
+    {
+        var items = _selectedItems.Where(i => i.CanMove).ToList();
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var folders = await Provider.ListMoveTargetsAsync();
+        var label = items.Count == 1 ? items[0].Name : $"{items.Count} items";
+        var parameters = new DialogParameters<FileExplorerMoveDialog>
+        {
+            { dialog => dialog.ItemName, label },
+            { dialog => dialog.Folders, folders },
+            { dialog => dialog.CurrentParentId, items[0].ParentId }
+        };
+
+        var dialog = await DialogService.ShowAsync<FileExplorerMoveDialog>("Move", parameters, DialogOptions());
+        var result = await dialog.Result;
+        if (result is null || result.Canceled || result.Data is not string destinationId)
+        {
+            return;
+        }
+
+        await RunBulkOperationAsync("Move", items, item => Provider.MoveAsync(item.Id, destinationId));
+    }
+
+    /// <summary>
+    /// Downloads every selected downloadable item (one browser download per item).
+    /// </summary>
+    private async Task DownloadSelectedAsync()
+    {
+        var items = _selectedItems.Where(i => i.CanDownload).ToList();
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        _error = null;
+        _operationText = $"Downloading {items.Count} items...";
+        var module = await GetJsModuleAsync();
+        var failed = 0;
+
+        foreach (var item in items)
+        {
+            try
+            {
+                var download = await Provider.DownloadAsync(item.Id);
+                await using var content = download.Content;
+                using var streamRef = new DotNetStreamReference(content);
+                await module.InvokeVoidAsync("downloadFileFromStream", download.FileName, download.ContentType, streamRef);
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                _error = $"{item.Name}: {ex.Message}";
+            }
+        }
+
+        _operationText = failed == 0
+            ? $"Downloaded {items.Count} items"
+            : $"Downloaded {items.Count - failed}, {failed} failed";
+        await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs(
+            "Download",
+            null,
+            failed == 0
+                ? FileExplorerOperationResult.Ok()
+                : FileExplorerOperationResult.Fail($"{failed} failed"))));
+    }
+
+    /// <summary>
+    /// Runs a provider operation across multiple items, aggregating success/failure and
+    /// refreshing the listing once at the end. The spinner reflects explorer work only
+    /// and is turned off before parent callbacks run.
+    /// </summary>
+    private async Task RunBulkOperationAsync(
+        string name,
+        IReadOnlyList<FileExplorerItem> items,
+        Func<FileExplorerItem, Task<FileExplorerOperationResult>> operation)
+    {
+        _busy = true;
+        _error = null;
+        _operationText = $"{name} {items.Count} items...";
+        await InvokeAsync(StateHasChanged);
+
+        var succeeded = 0;
+        var failures = new List<string>();
+        try
+        {
+            foreach (var item in items)
+            {
+                try
+                {
+                    var result = await operation(item);
+                    if (result.Success)
+                    {
+                        succeeded++;
+                    }
+                    else
+                    {
+                        failures.Add($"{item.Name}: {result.Message}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failures.Add($"{item.Name}: {ex.Message}");
+                }
+            }
+        }
+        finally
+        {
+            _busy = false;
+            await InvokeAsync(StateHasChanged);
+        }
+
+        _operationText = failures.Count == 0
+            ? $"{name} complete ({succeeded})"
+            : $"{name}: {succeeded} ok, {failures.Count} failed";
+        if (failures.Count > 0)
+        {
+            _error = string.Join("\n", failures);
+        }
+
+        await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs(
+            name,
+            null,
+            failures.Count == 0
+                ? FileExplorerOperationResult.Ok()
+                : FileExplorerOperationResult.Fail($"{failures.Count} failed"))));
+
+        await RefreshAsync();
     }
 
     private async Task QueueUploadsAsync(IReadOnlyList<IBrowserFile>? files)

@@ -43,19 +43,61 @@
 ::deep .muddy-file-explorer-grid {
     min-height: 0;
     font-size: 0.8125rem;
+    container-type: inline-size;
+    container-name: fe-grid;
+}
+
+::deep .muddy-file-explorer-grid .muddy-file-explorer-selection-header {
+    min-height: 0;
 }
 
 ::deep .muddy-file-explorer-grid table {
     width: 100%;
-    table-layout: fixed;
+    table-layout: auto;
+}
+
+/*
+ * Responsive column hiding as the explorer narrows.
+ *
+ * Auto layout sizes every column to its actual content (no padding waste) and
+ * the Name column (width:100%) fills all remaining space. When space gets tight
+ * we hide the least-important meta columns (Type -> Date -> Size) so Name keeps
+ * a usable width instead of being crushed.
+ *
+ * Right-anchored nth-last-child selectors keep the mapping stable whether or not
+ * the MultiSelection checkbox column is present (it only ever occupies the
+ * leftmost slot): menu=1, Date=2, Type=3, Size=4 from the right.
+ */
+@container fe-grid (max-width: 440px) {
+    ::deep .muddy-file-explorer-grid col:nth-last-child(3),
+    ::deep .muddy-file-explorer-grid th:nth-last-child(3),
+    ::deep .muddy-file-explorer-grid td:nth-last-child(3) {
+        display: none;
+    }
+}
+
+@container fe-grid (max-width: 360px) {
+    ::deep .muddy-file-explorer-grid col:nth-last-child(2),
+    ::deep .muddy-file-explorer-grid th:nth-last-child(2),
+    ::deep .muddy-file-explorer-grid td:nth-last-child(2) {
+        display: none;
+    }
+}
+
+@container fe-grid (max-width: 290px) {
+    ::deep .muddy-file-explorer-grid col:nth-last-child(4),
+    ::deep .muddy-file-explorer-grid th:nth-last-child(4),
+    ::deep .muddy-file-explorer-grid td:nth-last-child(4) {
+        display: none;
+    }
 }
 
 ::deep .muddy-file-explorer-grid.mud-table-dense .mud-table-row .mud-table-cell {
     font-size: 0.8125rem;
     line-height: 1.1;
-    padding: 2px 4px !important;
-    padding-inline-start: 4px !important;
-    padding-inline-end: 4px !important;
+    padding: 2px 3px !important;
+    padding-inline-start: 3px !important;
+    padding-inline-end: 3px !important;
 }
 
 ::deep .muddy-file-explorer-grid.mud-table-dense .mud-table-row {

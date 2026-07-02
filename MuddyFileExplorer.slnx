@@ -5,4 +5,7 @@
   <Folder Name="/src/">
     <Project Path="src/MuddyFileExplorer/MuddyFileExplorer.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MuddyFileExplorer.Tests/MuddyFileExplorer.Tests.csproj" />
+  </Folder>
 </Solution>

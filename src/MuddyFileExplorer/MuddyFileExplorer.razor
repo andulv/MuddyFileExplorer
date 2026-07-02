@@ -114,6 +114,7 @@
                      Height="100%"
                      MultiSelection="@MultiSelection"
                      SelectOnRowClick="false"
+                     ShowColumnOptions="false"
                      SelectedItems="@_selectedItems"
                      SelectedItemsChanged="SelectionChangedAsync"
                      RowClick="RowClickedAsync"
@@ -124,14 +125,14 @@
             <ColGroup>
                 @if (MultiSelection)
                 {
-                    <col style="width:36px;" />
+                    <col />
                 }
-                <col style="width:30px;" />
                 <col />
-                <col style="width:80px;" />
-                <col style="width:80px;" />
-                <col style="width:140px;" />
-                <col style="width:48px;" />
+                <col style="width:100%;" />
+                <col />
+                <col />
+                <col />
+                <col />
             </ColGroup>
             <Columns>
                 @if (MultiSelection)
@@ -190,6 +191,42 @@
                     </CellTemplate>
                 </TemplateColumn>
                 <TemplateColumn Title="" Sortable="false" Filterable="false" CellStyle="white-space:nowrap;padding-right:8px;">
+                    <HeaderTemplate>
+                        @if (MultiSelection && (AllowDownload || AllowMove || AllowDelete))
+                        {
+                            <div class="muddy-file-explorer-selection-header d-flex align-center justify-end mud-width-full">
+                                <MudMenu Icon="@Icons.Material.Filled.Checklist"
+                                         Dense="@Dense"
+                                         Variant="Variant.Text"
+                                         Color="Color.Default"
+                                         Size="Size.Small"
+                                         Disabled="@(HasNoSelection || _busy)"
+                                         AriaLabel="@($"Actions for {_selectedItems.Count} selected item(s)")"
+                                         AnchorOrigin="Origin.BottomRight"
+                                         TransformOrigin="Origin.TopRight">
+                                    @if (AllowDownload)
+                                    {
+                                        <MudMenuItem Icon="@Icons.Material.Filled.Download"
+                                                     Label="Download selected"
+                                                     OnClick="DownloadSelectedAsync" />
+                                    }
+                                    @if (AllowMove)
+                                    {
+                                        <MudMenuItem Icon="@Icons.Material.Filled.DriveFileMove"
+                                                     Label="Move selected"
+                                                     OnClick="MoveSelectedAsync" />
+                                    }
+                                    @if (AllowDelete)
+                                    {
+                                        <MudMenuItem Icon="@Icons.Material.Filled.Delete"
+                                                     Label="Delete selected"
+                                                     IconColor="Color.Error"
+                                                     OnClick="DeleteSelectedAsync" />
+                                    }
+                                </MudMenu>
+                            </div>
+                        }
+                    </HeaderTemplate>
                     <CellTemplate Context="cell">
                         <MudMenu Dense="@Dense" Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                             @RowMenu(cell.Item)
