@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="bunit" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="MudBlazor" />
     <PackageReference Include="xunit" />
@@ -24,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MuddyFileExplorer\MuddyFileExplorer.csproj" />
+    <ProjectReference Include="..\..\samples\MuddyFileExplorer.Sample\MuddyFileExplorer.Sample.csproj" />
   </ItemGroup>
 
 </Project>

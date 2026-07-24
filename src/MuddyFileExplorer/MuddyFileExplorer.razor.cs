@@ -21,8 +21,15 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     private FileExplorerItem? _currentItem;
     private bool _initialized;
     private NavigationRequest? _navigationRequest;
+    private Clipboard? _clipboard;
+    private readonly HashSet<string> _cutItemIds = [];
+    private readonly HashSet<string> _clipboardItemIds = [];
 
     private sealed record NavigationRequest(string? DestinationFolderId);
+
+    internal enum ClipboardMode { Copy, Cut }
+
+    internal sealed record Clipboard(ClipboardMode Mode, IReadOnlyList<FileExplorerItem> Items);
 
     [Parameter, EditorRequired]
     public IFileExplorerProvider Provider { get; set; } = default!;
@@ -60,7 +67,10 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     public bool AllowRename { get; set; } = true;
 
     [Parameter]
-    public bool AllowMove { get; set; } = true;
+    public bool AllowCut { get; set; } = true;
+
+    [Parameter]
+    public bool AllowCopy { get; set; } = true;
 
     [Parameter]
     public bool AllowDelete { get; set; } = true;
@@ -263,12 +273,30 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             builder.CloseComponent();
         }
 
-        if (AllowMove && item.CanMove)
+        if (AllowCut && item.CanMove)
         {
             builder.OpenComponent<MudMenuItem>(sequence++);
-            builder.AddAttribute(sequence++, "Icon", Icons.Material.Filled.DriveFileMove);
-            builder.AddAttribute(sequence++, "Label", "Move");
-            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => MoveAsync(item)));
+            builder.AddAttribute(sequence++, "Icon", Icons.Material.Filled.ContentCut);
+            builder.AddAttribute(sequence++, "Label", "Cut");
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => CutAsync(item)));
+            builder.CloseComponent();
+        }
+
+        if (AllowCopy && item.CanCopy)
+        {
+            builder.OpenComponent<MudMenuItem>(sequence++);
+            builder.AddAttribute(sequence++, "Icon", Icons.Material.Filled.ContentCopy);
+            builder.AddAttribute(sequence++, "Label", "Copy");
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => CopyAsync(item)));
+            builder.CloseComponent();
+        }
+
+        if (item.IsDirectory && HasClipboard && CanPaste)
+        {
+            builder.OpenComponent<MudMenuItem>(sequence++);
+            builder.AddAttribute(sequence++, "Icon", Icons.Material.Filled.ContentPaste);
+            builder.AddAttribute(sequence++, "Label", $"Paste into {item.Name}");
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => PasteAsync(item.Id)));
             builder.CloseComponent();
         }
 
@@ -356,8 +384,53 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
     }
 
-    private string RowClassFunc(FileExplorerItem item, int rowIndex) =>
-        _currentItem?.Id == item.Id ? "muddy-file-explorer-row-current" : "";
+    private string RowClassFunc(FileExplorerItem item, int rowIndex)
+    {
+        var classes = new List<string>(3);
+        if (_currentItem?.Id == item.Id)
+        {
+            classes.Add("muddy-file-explorer-row-current");
+        }
+        if (_clipboardItemIds.Contains(item.Id))
+        {
+            classes.Add("muddy-file-explorer-row-clipboard");
+        }
+        if (_cutItemIds.Contains(item.Id))
+        {
+            classes.Add("muddy-file-explorer-row-cut");
+        }
+
+        return string.Join(' ', classes);
+    }
+
+    private bool HasClipboard => _clipboard is not null && _clipboard.Items.Count > 0;
+
+    // Paste is allowed only when the host still permits the clipboard's mode (AllowCut/AllowCopy).
+    private bool CanPaste => _clipboard is not null
+        && (_clipboard.Mode == ClipboardMode.Cut ? AllowCut : AllowCopy);
+
+    private string CurrentFolderName => string.IsNullOrWhiteSpace(_listing?.FolderName)
+        ? "this folder"
+        : _listing.FolderName;
+
+    private string PasteTooltipText => HasClipboard
+        ? $"Paste {ClipboardItemCount} item(s) into {CurrentFolderName}"
+        : "Clipboard is empty";
+
+    internal int ClipboardItemCount => _clipboard?.Items.Count ?? 0;
+
+    internal ClipboardMode? CurrentClipboardMode => _clipboard?.Mode;
+
+    internal bool IsCutItem(FileExplorerItem item) => _cutItemIds.Contains(item.Id);
+
+    internal IReadOnlyList<FileExplorerItem> Items => _listing?.Items ?? [];
+
+    private string ClipboardHint => _clipboard switch
+    {
+        { Mode: ClipboardMode.Cut } clip => $"{clip.Items.Count} cut",
+        { Mode: ClipboardMode.Copy } clip => $"{clip.Items.Count} copied",
+        _ => string.Empty
+    };
 
     private async Task SelectionChangedAsync(HashSet<FileExplorerItem> selected)
     {
@@ -438,24 +511,139 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         await RunOperationAsync("Rename", item, () => Provider.RenameAsync(item.Id, name));
     }
 
-    private async Task MoveAsync(FileExplorerItem item)
-    {
-        var folders = await Provider.ListMoveTargetsAsync();
-        var parameters = new DialogParameters<FileExplorerMoveDialog>
-        {
-            { dialog => dialog.ItemName, item.Name },
-            { dialog => dialog.Folders, folders },
-            { dialog => dialog.CurrentParentId, item.ParentId }
-        };
+    internal Task CutAsync(FileExplorerItem item) => CaptureClipboardAsync(ClipboardMode.Cut, [item]);
 
-        var dialog = await DialogService.ShowAsync<FileExplorerMoveDialog>("Move", parameters, DialogOptions());
-        var result = await dialog.Result;
-        if (result is null || result.Canceled || result.Data is not string destinationId)
+    internal Task CopyAsync(FileExplorerItem item) => CaptureClipboardAsync(ClipboardMode.Copy, [item]);
+
+    internal Task CutSelectedAsync() => CaptureClipboardAsync(ClipboardMode.Cut, _selectedItems);
+
+    internal Task CopySelectedAsync() => CaptureClipboardAsync(ClipboardMode.Copy, _selectedItems);
+
+    internal Task CaptureClipboardForTestAsync(ClipboardMode mode, IEnumerable<FileExplorerItem> items) =>
+        CaptureClipboardAsync(mode, items);
+
+    private async Task CaptureClipboardAsync(ClipboardMode mode, IEnumerable<FileExplorerItem> source)
+    {
+        var items = source.Where(item => mode == ClipboardMode.Cut
+            ? AllowCut && item.CanMove
+            : AllowCopy && item.CanCopy).ToList();
+
+        if (items.Count == 0)
+        {
+            // A new cut/copy attempt replaces the clipboard even when nothing is eligible.
+            _clipboard = null;
+            _cutItemIds.Clear();
+            _clipboardItemIds.Clear();
+            _operationText = mode == ClipboardMode.Cut ? "Nothing to cut" : "Nothing to copy";
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _clipboard = new Clipboard(mode, items);
+        _cutItemIds.Clear();
+        _clipboardItemIds.Clear();
+        foreach (var item in items)
+        {
+            _clipboardItemIds.Add(item.Id);
+            if (mode == ClipboardMode.Cut)
+            {
+                _cutItemIds.Add(item.Id);
+            }
+        }
+
+        _operationText = mode == ClipboardMode.Cut ? $"{items.Count} cut" : $"{items.Count} copied";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    internal Task PasteAsync() => PasteAsync(_currentFolderId);
+
+    internal async Task PasteAsync(string? targetFolderId)
+    {
+        if (_clipboard is null || _clipboard.Items.Count == 0)
         {
             return;
         }
 
-        await RunOperationAsync("Move", item, () => Provider.MoveAsync(item.Id, destinationId));
+        var mode = _clipboard.Mode;
+
+        // Revalidate against the current host permission for this mode (AllowCut/AllowCopy
+        // may have changed since the clipboard was captured).
+        if (mode == ClipboardMode.Cut ? !AllowCut : !AllowCopy)
+        {
+            return;
+        }
+
+        // Revalidate per-item eligibility (CanMove/CanCopy flags may have changed).
+        var eligible = _clipboard.Items
+            .Where(item => mode == ClipboardMode.Cut ? item.CanMove : item.CanCopy)
+            .ToList();
+
+        // Cut-only: an item already in the target folder is a no-op move and counts as done.
+        var skippedIds = new HashSet<string>(StringComparer.Ordinal);
+        List<FileExplorerItem> toOperate;
+        if (mode == ClipboardMode.Cut)
+        {
+            toOperate = [];
+            foreach (var item in eligible)
+            {
+                if (string.Equals(item.ParentId, targetFolderId, StringComparison.Ordinal))
+                {
+                    skippedIds.Add(item.Id);
+                }
+                else
+                {
+                    toOperate.Add(item);
+                }
+            }
+        }
+        else
+        {
+            toOperate = eligible;
+        }
+
+        var succeededIds = new HashSet<string>(skippedIds, StringComparer.Ordinal);
+        if (toOperate.Count > 0)
+        {
+            await RunBulkOperationAsync(
+                mode == ClipboardMode.Cut ? "Cut" : "Copy",
+                toOperate,
+                async item =>
+                {
+                    var result = mode == ClipboardMode.Cut
+                        ? await Provider.MoveAsync(item.Id, targetFolderId)
+                        : await Provider.CopyAsync(item.Id, targetFolderId);
+                    if (result.Success)
+                    {
+                        succeededIds.Add(item.Id);
+                    }
+                    return result;
+                });
+        }
+        else
+        {
+            _operationText = mode == ClipboardMode.Cut ? "Cut complete" : "Copy complete";
+        }
+
+        if (mode == ClipboardMode.Cut)
+        {
+            // Prune moved/skipped items; keep failed ones (still dimmed). Clear when none remain.
+            var remaining = _clipboard.Items.Where(item => !succeededIds.Contains(item.Id)).ToList();
+            if (remaining.Count == 0)
+            {
+                _clipboard = null;
+                _cutItemIds.Clear();
+                _clipboardItemIds.Clear();
+            }
+            else
+            {
+                _clipboard = _clipboard with { Items = remaining };
+                var remainingIds = remaining.Select(item => item.Id).ToHashSet();
+                _cutItemIds.IntersectWith(remainingIds);
+                _clipboardItemIds.IntersectWith(remainingIds);
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task DeleteAsync(FileExplorerItem item)
@@ -541,36 +729,6 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
 
         await RunBulkOperationAsync("Delete", items, item => Provider.DeleteAsync(item.Id));
-    }
-
-    /// <summary>
-    /// Moves every selected movable item to a destination chosen once via the move dialog.
-    /// </summary>
-    private async Task MoveSelectedAsync()
-    {
-        var items = _selectedItems.Where(i => i.CanMove).ToList();
-        if (items.Count == 0)
-        {
-            return;
-        }
-
-        var folders = await Provider.ListMoveTargetsAsync();
-        var label = items.Count == 1 ? items[0].Name : $"{items.Count} items";
-        var parameters = new DialogParameters<FileExplorerMoveDialog>
-        {
-            { dialog => dialog.ItemName, label },
-            { dialog => dialog.Folders, folders },
-            { dialog => dialog.CurrentParentId, items[0].ParentId }
-        };
-
-        var dialog = await DialogService.ShowAsync<FileExplorerMoveDialog>("Move", parameters, DialogOptions());
-        var result = await dialog.Result;
-        if (result is null || result.Canceled || result.Data is not string destinationId)
-        {
-            return;
-        }
-
-        await RunBulkOperationAsync("Move", items, item => Provider.MoveAsync(item.Id, destinationId));
     }
 
     /// <summary>

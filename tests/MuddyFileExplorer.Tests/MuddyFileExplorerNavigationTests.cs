@@ -146,6 +146,10 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
     {
         public List<string?> LoadedFolders { get; } = [];
 
+        public List<(string ItemId, string? DestinationFolderId)> MoveCalls { get; } = [];
+
+        public List<(string ItemId, string? DestinationFolderId)> CopyCalls { get; } = [];
+
         public Task<FileExplorerFolderListing> ListFolderAsync(string? folderId, CancellationToken cancellationToken = default)
         {
             LoadedFolders.Add(folderId);
@@ -157,9 +161,6 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
             });
         }
 
-        public Task<IReadOnlyList<FileExplorerFolder>> ListMoveTargetsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<FileExplorerFolder>>([]);
-
         public Task<FileExplorerOperationResult> CreateFolderAsync(string? parentFolderId, string name, CancellationToken cancellationToken = default) =>
             Task.FromResult(FileExplorerOperationResult.Ok());
 
@@ -169,8 +170,17 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
         public Task<FileExplorerOperationResult> RenameAsync(string itemId, string newName, CancellationToken cancellationToken = default) =>
             Task.FromResult(FileExplorerOperationResult.Ok());
 
-        public Task<FileExplorerOperationResult> MoveAsync(string itemId, string destinationFolderId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(FileExplorerOperationResult.Ok());
+        public Task<FileExplorerOperationResult> MoveAsync(string itemId, string? destinationFolderId, CancellationToken cancellationToken = default)
+        {
+            MoveCalls.Add((itemId, destinationFolderId));
+            return Task.FromResult(FileExplorerOperationResult.Ok());
+        }
+
+        public Task<FileExplorerOperationResult> CopyAsync(string itemId, string? destinationFolderId, CancellationToken cancellationToken = default)
+        {
+            CopyCalls.Add((itemId, destinationFolderId));
+            return Task.FromResult(FileExplorerOperationResult.Ok());
+        }
 
         public Task<FileExplorerOperationResult> DeleteAsync(string itemId, CancellationToken cancellationToken = default) =>
             Task.FromResult(FileExplorerOperationResult.Ok());

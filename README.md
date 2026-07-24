@@ -1,6 +1,6 @@
 # MuddyFileExplorer
 
-A standalone MudBlazor-based file explorer component with a compact list UI. Upload, copy, move, delete, etc.
+A standalone MudBlazor-based file explorer component with a compact list UI. Upload, cut/copy/paste, delete, etc.
 
 ![MuddyFileExplorer sample screenshot](doc/screenshot-sample-readme.png)
 
@@ -19,7 +19,7 @@ A standalone MudBlazor-based file explorer component with a compact list UI. Upl
 - Upload button and drag-and-drop upload area
 - Queued uploads with per-file progress
 - Provider-driven download action (files and folders)
-- Context actions for open, rename, move, delete, and download
+- Context actions for open, rename, cut/copy/paste, delete, and download
 - Status bar for selected item/folder summary
 
 ## Usage
@@ -56,16 +56,30 @@ Use the component with an `IFileExplorerProvider` implementation:
 Hosts implement `IFileExplorerProvider` for file operations:
 
 - list folder contents
-- list move targets
 - create file
 - create folder
 - rename item
-- move item
+- move item (cut/paste; auto-renames on name conflict)
+- copy item (recursive folder copy; auto-renames on name conflict)
 - delete item
 - download item (file stream or folder zip stream)
 - upload file with progress
 
-The UI-facing models use opaque item IDs. Providers should not expose physical paths to the browser.
+`move` and `copy` never overwrite: when the destination already has an item with
+the same name they auto-rename (for example `x.txt` → `x (2).txt`). `copy`
+propagates the cancellation token, validates that the destination folder exists,
+and rejects copying a folder into itself or one of its descendants.
+
+The component offers `AllowCut` and `AllowCopy` parameters (both default `true`),
+and items carry a `CanCopy` flag (alongside `CanMove`, which gates cut). The
+UI-facing models use opaque item IDs. Providers should not expose physical paths to
+the browser.
+
+> **Breaking change (plan 088):** `CopyAsync` is a required interface member, and
+> `ListMoveTargetsAsync` was removed. The component parameter `AllowMove` was
+> replaced by `AllowCut`/`AllowCopy`. External consumers must implement
+> `CopyAsync`, drop `ListMoveTargetsAsync`, and switch to the new parameters —
+> see `plan089-migrate-external-consumer`.
 
 ## Styling Overrides
 

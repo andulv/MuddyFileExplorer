@@ -73,35 +73,6 @@ public sealed class SandboxFileExplorerProvider(
         };
     }
 
-    public Task<IReadOnlyList<FileExplorerFolder>> ListMoveTargetsAsync(CancellationToken cancellationToken = default)
-    {
-        _seedData.EnsureSeedData();
-
-        var folders = new List<FileExplorerFolder>
-        {
-            new()
-            {
-                Id = EncodeId(string.Empty),
-                Name = "Files",
-                Path = "/"
-            }
-        };
-
-        foreach (var directory in Directory.EnumerateDirectories(_rootPath, "*", SearchOption.AllDirectories).OrderBy(path => path))
-        {
-            var relative = ToRelative(directory);
-            folders.Add(new FileExplorerFolder
-            {
-                Id = EncodeId(relative),
-                ParentId = EncodeNullableId(Path.GetDirectoryName(relative)?.Replace('\\', '/')),
-                Name = Path.GetFileName(directory),
-                Path = "/" + relative.Replace('\\', '/')
-            });
-        }
-
-        return Task.FromResult<IReadOnlyList<FileExplorerFolder>>(folders);
-    }
-
     public Task<FileExplorerOperationResult> CreateFolderAsync(string? parentFolderId, string name, CancellationToken cancellationToken = default)
     {
         var parent = ResolvePath(parentFolderId);
@@ -162,11 +133,12 @@ public sealed class SandboxFileExplorerProvider(
         return Task.FromResult(FileExplorerOperationResult.Fail("Item not found."));
     }
 
-    public Task<FileExplorerOperationResult> MoveAsync(string itemId, string destinationFolderId, CancellationToken cancellationToken = default)
+    public Task<FileExplorerOperationResult> MoveAsync(string itemId, string? destinationFolderId, CancellationToken cancellationToken = default)
     {
         var source = ResolvePath(itemId);
         var destinationFolder = ResolvePath(destinationFolderId);
-        var target = ResolveChild(destinationFolder, Path.GetFileName(source));
+        var fileName = Path.GetFileName(source);
+        var target = ResolveChild(destinationFolder, fileName);
 
         if (IsSameOrChild(source, destinationFolder))
         {
@@ -174,10 +146,15 @@ public sealed class SandboxFileExplorerProvider(
             return Task.FromResult(FileExplorerOperationResult.Fail("A folder cannot be moved into itself."));
         }
 
+        // Moving an item into the folder it already lives in is a no-op.
+        if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.FromResult(FileExplorerOperationResult.Ok("Item is already in the destination folder."));
+        }
+
         if (Directory.Exists(target) || File.Exists(target))
         {
-            logger.LogWarning("Move failed – name conflict at destination: {Path}", target);
-            return Task.FromResult(FileExplorerOperationResult.Fail("Destination already contains an item with that name."));
+            target = ResolveUniqueName(destinationFolder, fileName);
         }
 
         if (Directory.Exists(source))
@@ -196,6 +173,94 @@ public sealed class SandboxFileExplorerProvider(
 
         logger.LogWarning("Move failed – item not found: {Path}", source);
         return Task.FromResult(FileExplorerOperationResult.Fail("Item not found."));
+    }
+
+    public async Task<FileExplorerOperationResult> CopyAsync(string itemId, string? destinationFolderId, CancellationToken cancellationToken = default)
+    {
+        var source = ResolvePath(itemId);
+        var destinationFolder = ResolvePath(destinationFolderId);
+
+        if (!Directory.Exists(destinationFolder))
+        {
+            logger.LogWarning("Copy failed – destination folder not found: {Path}", destinationFolder);
+            return FileExplorerOperationResult.Fail("Destination folder not found.");
+        }
+
+        if (IsSameOrChild(source, destinationFolder))
+        {
+            logger.LogWarning("Copy rejected – circular: {Source} → {Dest}", source, destinationFolder);
+            return FileExplorerOperationResult.Fail("A folder cannot be copied into itself.");
+        }
+
+        var fileName = Path.GetFileName(source);
+        var target = ResolveChild(destinationFolder, fileName);
+        if (Directory.Exists(target) || File.Exists(target))
+        {
+            target = ResolveUniqueName(destinationFolder, fileName);
+        }
+
+        if (Directory.Exists(source))
+        {
+            await CopyDirectoryAsync(source, target, cancellationToken);
+            logger.LogInformation("Folder copied: {Source} → {Target}", source, target);
+            return FileExplorerOperationResult.Ok("Folder copied.");
+        }
+
+        if (File.Exists(source))
+        {
+            await CopyFileAsync(source, target, cancellationToken);
+            logger.LogInformation("File copied: {Source} → {Target}", source, target);
+            return FileExplorerOperationResult.Ok("File copied.");
+        }
+
+        logger.LogWarning("Copy failed – item not found: {Path}", source);
+        return FileExplorerOperationResult.Fail("Item not found.");
+    }
+
+    private static async Task CopyDirectoryAsync(string source, string target, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(target);
+
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await CopyFileAsync(file, Path.Combine(target, Path.GetFileName(file)), cancellationToken);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(source))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await CopyDirectoryAsync(directory, Path.Combine(target, Path.GetFileName(directory)), cancellationToken);
+        }
+    }
+
+    private static async Task CopyFileAsync(string source, string target, CancellationToken cancellationToken)
+    {
+        const int bufferSize = 64 * 1024;
+        await using var sourceStream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, useAsync: true);
+        await using var destinationStream = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize, useAsync: true);
+        await sourceStream.CopyToAsync(destinationStream, cancellationToken);
+    }
+
+    private string ResolveUniqueName(string parent, string fileName)
+    {
+        var nameOnly = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        var index = 1;
+
+        while (index < 10000)
+        {
+            var candidateName = index == 1 ? fileName : $"{nameOnly} ({index}){extension}";
+            var candidate = ResolveChild(parent, candidateName);
+            if (!File.Exists(candidate) && !Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            index++;
+        }
+
+        throw new InvalidOperationException("Could not resolve a unique name.");
     }
 
     public Task<FileExplorerOperationResult> DeleteAsync(string itemId, CancellationToken cancellationToken = default)

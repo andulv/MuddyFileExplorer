@@ -6,9 +6,25 @@ public sealed class SandboxSeedDataService(IWebHostEnvironment environment)
 {
     public string RootPath { get; } = Path.Combine(environment.ContentRootPath, "App_Data", "FileExplorerSandbox");
 
+    // Marker lives outside the sandbox so it never appears in listings. Deleting the
+    // sandbox folder clears the marker too (treated as a reset), so seeding re-runs.
+    private string SeedMarkerPath { get; } = Path.Combine(environment.ContentRootPath, "App_Data", ".muddy-fileexplorer-seeded");
+
     public void EnsureSeedData()
     {
+        if (!Directory.Exists(RootPath))
+        {
+            TryDelete(SeedMarkerPath);
+        }
+
         Directory.CreateDirectory(RootPath);
+
+        // Seed only initial state. Once seeded, do not resurrect files the user moved or
+        // deleted (EnsureSeedData runs on every folder resolution).
+        if (File.Exists(SeedMarkerPath))
+        {
+            return;
+        }
 
         WriteIfMissing("README.md", "# Mud FileExplorer sample\n\nThis sandbox is safe to rename, move, upload into, and delete from.\n");
         WriteIfMissing("notes.txt", "Compact MudBlazor file explorer sample data.\n");
@@ -20,6 +36,8 @@ public sealed class SandboxSeedDataService(IWebHostEnvironment environment)
         WriteIfMissing("Code/example.json", "{\n  \"component\": \"MuddyFileExplorer\",\n  \"dense\": true\n}\n");
         WriteIfMissing("Code/appsettings.json", "{\n  \"Logging\": {\n    \"LogLevel\": {\n      \"Default\": \"Information\"\n    }\n  }\n}\n");
         EnsureMarkdownSeedData();
+
+        File.WriteAllText(SeedMarkerPath, "seeded");
     }
 
     private void EnsureMarkdownSeedData()
@@ -86,6 +104,21 @@ public sealed class SandboxSeedDataService(IWebHostEnvironment environment)
         if (!File.Exists(path))
         {
             File.WriteAllText(path, content);
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Best-effort marker cleanup; seeding still proceeds.
         }
     }
 }

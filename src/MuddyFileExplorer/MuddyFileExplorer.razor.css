@@ -145,3 +145,16 @@
 ::deep .muddy-file-explorer-row-current:hover {
     background-color: color-mix(in srgb, var(--mud-palette-primary) 18%, transparent) !important;
 }
+
+::deep .muddy-file-explorer-row-clipboard td {
+    color: var(--mud-palette-text-secondary);
+    font-style: italic;
+}
+
+::deep .muddy-file-explorer-row-cut td {
+    text-decoration: line-through;
+}
+
+::deep .muddy-file-explorer-row-cut {
+    opacity: 0.6;
+}

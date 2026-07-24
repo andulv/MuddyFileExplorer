@@ -24,5 +24,7 @@ public sealed record FileExplorerItem
 
     public bool CanMove { get; init; } = true;
 
+    public bool CanCopy { get; init; } = true;
+
     public bool CanDelete { get; init; } = true;
 }

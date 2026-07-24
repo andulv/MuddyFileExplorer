@@ -59,6 +59,25 @@
                 </MudButtonGroup>
             }
 
+            @if (AllowCut || AllowCopy)
+            {
+                <MudTooltip Text="@PasteTooltipText">
+                    <MudButton Variant="Variant.Outlined"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.ContentPaste"
+                               Color="Color.Default"
+                               Disabled="@(!CanPaste || _busy)"
+                               OnClick="PasteAsync"
+                               Style="text-transform:none;">
+                        Paste
+                        @if (HasClipboard)
+                        {
+                            <MudBadge Class="ms-1 align-top" Color="Color.Info" Content="@ClipboardItemCount.ToString()" />
+                        }
+                    </MudButton>
+                </MudTooltip>
+            }
+
             <MudSpacer />
 
             <MudTextField T="string"
@@ -192,7 +211,7 @@
                 </TemplateColumn>
                 <TemplateColumn Title="" Sortable="false" Filterable="false" CellStyle="white-space:nowrap;padding-right:8px;">
                     <HeaderTemplate>
-                        @if (MultiSelection && (AllowDownload || AllowMove || AllowDelete))
+                        @if (MultiSelection && (AllowDownload || AllowCut || AllowCopy || AllowDelete))
                         {
                             <div class="muddy-file-explorer-selection-header d-flex align-center justify-end mud-width-full">
                                 <MudMenu Icon="@Icons.Material.Filled.Checklist"
@@ -210,11 +229,17 @@
                                                      Label="Download selected"
                                                      OnClick="DownloadSelectedAsync" />
                                     }
-                                    @if (AllowMove)
+                                    @if (AllowCut)
                                     {
-                                        <MudMenuItem Icon="@Icons.Material.Filled.DriveFileMove"
-                                                     Label="Move selected"
-                                                     OnClick="MoveSelectedAsync" />
+                                        <MudMenuItem Icon="@Icons.Material.Filled.ContentCut"
+                                                     Label="Cut selected"
+                                                     OnClick="CutSelectedAsync" />
+                                    }
+                                    @if (AllowCopy)
+                                    {
+                                        <MudMenuItem Icon="@Icons.Material.Filled.ContentCopy"
+                                                     Label="Copy selected"
+                                                     OnClick="CopySelectedAsync" />
                                     }
                                     @if (AllowDelete)
                                     {
@@ -258,6 +283,10 @@
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="flex-none px-2">
             <MudText Typo="Typo.caption">@StatusText</MudText>
             <MudSpacer />
+            @if (HasClipboard)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Info">@ClipboardHint</MudText>
+            }
             <MudText Typo="Typo.caption">@_operationText</MudText>
         </MudStack>
     </MudPaper>
