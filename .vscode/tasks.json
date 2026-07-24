@@ -1,0 +1,55 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build MuddyFileExplorer component",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/src/MuddyFileExplorer/MuddyFileExplorer.csproj"
+      ],
+      "problemMatcher": "$msCompile",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Build sample application",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/samples/MuddyFileExplorer.Sample/MuddyFileExplorer.Sample.csproj"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Start sample application with dotnet watch",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "watch",
+        "--project",
+        "${workspaceFolder}/samples/MuddyFileExplorer.Sample/MuddyFileExplorer.Sample.csproj",
+        "run"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/samples/MuddyFileExplorer.Sample"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "dotnet",
+        "pattern": {
+          "regexp": ".*"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": ".*",
+          "endsPattern": "Now listening on: https?://.*"
+        }
+      }
+    }
+  ]
+}
