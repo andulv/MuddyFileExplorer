@@ -1,9 +1,9 @@
 ---
 type: task
 description: "Task 090-01 — separate refresh selection retention from navigation reset"
-status: not-started
+status: completed
 created: 2026-08-01T11:57:37+02:00
-updated: 2026-08-01T11:57:37+02:00
+updated: 2026-08-01T12:16:00+02:00
 ---
 ## Required Context
 Load and follow these skills:
@@ -53,13 +53,30 @@ execution record.
 # Execution
 
 ## Executor Notes
-By: <agent/model-or-unknown> @ <YYYY-MM-DDTHH:MM:SS+HH:MM>
+By: pi @ 2026-08-01T12:14:00+02:00
+
+Separated navigation's intentional selection reset from `RefreshAsync`. Refresh now
+captures opaque current/selected IDs, reloads the listing, and resolves those IDs from
+the new listing. Navigation still clears selection before loading its destination.
 
 ## Executor Verification
-By: <agent/model-or-unknown> @ <YYYY-MM-DDTHH:MM:SS+HH:MM>
+By: pi @ 2026-08-01T12:14:00+02:00
+
+- `dotnet build src/MuddyFileExplorer/MuddyFileExplorer.csproj`: passed, 0 warnings
+  and 0 errors.
+- `dotnet test tests/MuddyFileExplorer.Tests/MuddyFileExplorer.Tests.csproj`: passed,
+  29 tests, including the selected-item refresh regression.
+- The standalone worktree temporarily linked the parent repository's
+  `Directory.Packages.props` only for restore, then removed that link; no package or
+  project configuration changed.
 
 ## Reviewer Verification
-By: <agent/model-or-unknown> @ <YYYY-MM-DDTHH:MM:SS+HH:MM>
+By: pi @ 2026-08-01T12:16:00+02:00
+
+Accepted. The generic reload no longer owns selection reset; navigation does, while
+refresh rehydrates only IDs present in the new listing. Re-ran package build (0
+warnings/errors), the full MuddyFileExplorer suite (29 passed), plan validation (0
+errors/warnings), and `git diff --check`.
 
 ## Review Notes
 By: <agent/model-or-unknown> @ <YYYY-MM-DDTHH:MM:SS+HH:MM>

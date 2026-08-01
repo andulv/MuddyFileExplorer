@@ -111,6 +111,20 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Refresh_preserves_a_selected_item_that_still_exists()
+    {
+        var provider = new RecordingFileExplorerProvider();
+        var cut = RenderExplorer(provider, selectedItemId: "Code/a.cs");
+
+        Assert.Contains("muddy-file-explorer-row-current", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync());
+
+        Assert.Contains("muddy-file-explorer-row-current", cut.Markup);
+        Assert.Equal(["Code", "Code"], provider.LoadedFolders);
+    }
+
+    [Fact]
     public void Selected_item_on_first_render_loads_parent_folder()
     {
         var provider = new RecordingFileExplorerProvider();

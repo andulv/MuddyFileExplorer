@@ -170,6 +170,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
 
         _navigationRequest = null;
+        ClearItemSelection();
         await LoadFolderAsync(request.DestinationFolderId);
     }
 
@@ -330,8 +331,6 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         {
             _listing = await Provider.ListFolderAsync(folderId);
             _currentFolderId = _listing.FolderId;
-            _currentItem = null;
-            _selectedItems.Clear();
             _operationText = "Ready";
         }
         catch (Exception ex)
@@ -349,9 +348,32 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     public async Task RefreshAsync()
     {
-        RequestFolder(_currentFolderId);
-        await ProcessNavigationRequestAsync();
+        var currentItemId = _currentItem?.Id;
+        var selectedItemIds = _selectedItems.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+
+        await LoadFolderAsync(_currentFolderId);
+        RestoreItemSelection(currentItemId, selectedItemIds);
         await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
+    }
+
+    private void ClearItemSelection()
+    {
+        _currentItem = null;
+        _selectedItems.Clear();
+    }
+
+    private void RestoreItemSelection(string? currentItemId, IReadOnlySet<string> selectedItemIds)
+    {
+        var items = _listing?.Items ?? [];
+        _currentItem = currentItemId is null
+            ? null
+            : items.FirstOrDefault(item => string.Equals(item.Id, currentItemId, StringComparison.Ordinal));
+
+        _selectedItems.Clear();
+        foreach (var item in items.Where(item => selectedItemIds.Contains(item.Id)))
+        {
+            _selectedItems.Add(item);
+        }
     }
 
     /// <summary>
