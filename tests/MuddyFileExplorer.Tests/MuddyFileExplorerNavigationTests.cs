@@ -1,5 +1,6 @@
 using Bunit;
 using Bunit.JSInterop;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -69,6 +70,36 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Controlled_root_navigation_waits_for_the_host_folder_parameter()
+    {
+        var provider = new RecordingFileExplorerProvider();
+        string? requestedFolder = "not requested";
+        var cut = RenderExplorer(
+            provider,
+            selectedFolderId: "Code",
+            folderNavigationRequested: folderId =>
+            {
+                requestedFolder = folderId;
+                return Task.CompletedTask;
+            });
+
+        await cut.InvokeAsync(() => cut.Instance.NavigateToFolderAsync(string.Empty));
+
+        Assert.Null(requestedFolder);
+        Assert.Equal(["Code"], provider.LoadedFolders);
+
+        cut.Render(parameters =>
+        {
+            parameters.Add(component => component.Provider, provider);
+            parameters.Add(component => component.SelectedFolderId, null);
+            parameters.Add(component => component.FolderNavigationRequested,
+                EventCallback.Factory.Create<string?>(this, (string? _) => Task.CompletedTask));
+        });
+
+        Assert.Equal(["Code", null], provider.LoadedFolders);
+    }
+
+    [Fact]
     public async Task Refresh_reloads_current_folder()
     {
         var provider = new RecordingFileExplorerProvider();
@@ -124,7 +155,8 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
         RecordingFileExplorerProvider provider,
         string? initialFolderId = null,
         string? selectedFolderId = null,
-        string? selectedItemId = null)
+        string? selectedItemId = null,
+        Func<string?, Task>? folderNavigationRequested = null)
     {
         var rendered = _context.Render(builder =>
         {
@@ -136,6 +168,11 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
             builder.AddAttribute(3, nameof(ExplorerComponent.InitialFolderId), initialFolderId);
             builder.AddAttribute(4, nameof(ExplorerComponent.SelectedFolderId), selectedFolderId);
             builder.AddAttribute(5, nameof(ExplorerComponent.SelectedItemId), selectedItemId);
+            if (folderNavigationRequested is not null)
+            {
+                builder.AddAttribute(6, nameof(ExplorerComponent.FolderNavigationRequested),
+                    EventCallback.Factory.Create<string?>(this, folderNavigationRequested));
+            }
             builder.CloseComponent();
         });
 

@@ -39,7 +39,9 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     /// <summary>
     /// Folder the explorer should display. Reactive: changing this value loads the
-    /// folder. When null, falls back to <see cref="InitialFolderId"/> on first render.
+    /// folder. A host that supplies <see cref="FolderNavigationRequested"/> controls
+    /// this value, including null for the root; otherwise null falls back to
+    /// <see cref="InitialFolderId"/> on first render.
     /// </summary>
     [Parameter]
     public string? SelectedFolderId { get; set; }
@@ -96,8 +98,12 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     [Parameter]
     public EventCallback<FileExplorerItem> CurrentItemChanged { get; set; }
 
+    /// <summary>
+    /// Requests that the host navigate to a folder. When supplied, the host owns
+    /// navigation state and must update <see cref="SelectedFolderId"/>. Root is null.
+    /// </summary>
     [Parameter]
-    public EventCallback<string?> CurrentFolderChanged { get; set; }
+    public EventCallback<string?> FolderNavigationRequested { get; set; }
 
     [Parameter]
     public EventCallback<FileExplorerItemEventArgs> ItemOpened { get; set; }
@@ -123,7 +129,9 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             _initialized = true;
             RequestFolder(SelectedItemId is not null
                 ? GetParentFolderId(SelectedItemId)
-                : SelectedFolderId ?? InitialFolderId);
+                : FolderNavigationRequested.HasDelegate
+                    ? SelectedFolderId
+                    : SelectedFolderId ?? InitialFolderId);
         }
         else if (SelectedItemId is not null)
         {
@@ -133,13 +141,13 @@ public partial class MuddyFileExplorer : IAsyncDisposable
                 RequestFolder(parentFolderId);
             }
         }
-        else if (SelectedFolderId is not null
+        else if ((FolderNavigationRequested.HasDelegate || SelectedFolderId is not null)
                  && !string.Equals(SelectedFolderId, _currentFolderId, StringComparison.Ordinal))
         {
             RequestFolder(SelectedFolderId);
         }
 
-        await ProcessNavigationRequestAsync(raiseChanged: false);
+        await ProcessNavigationRequestAsync();
 
         if (SelectedItemId is not null
             && !string.Equals(SelectedItemId, _currentItem?.Id, StringComparison.Ordinal))
@@ -153,7 +161,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         _navigationRequest = new NavigationRequest(folderId);
     }
 
-    private async Task ProcessNavigationRequestAsync(bool raiseChanged)
+    private async Task ProcessNavigationRequestAsync()
     {
         var request = _navigationRequest;
         if (request is null)
@@ -162,7 +170,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
 
         _navigationRequest = null;
-        await LoadFolderAsync(request.DestinationFolderId, raiseChanged);
+        await LoadFolderAsync(request.DestinationFolderId);
     }
 
     private static string? GetParentFolderId(string itemId)
@@ -311,7 +319,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
     };
 
-    private async Task LoadFolderAsync(string? folderId, bool raiseChanged)
+    private async Task LoadFolderAsync(string? folderId)
     {
         _busy = true;
         _error = null;
@@ -337,40 +345,31 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             await InvokeAsync(StateHasChanged);
         }
 
-        // Spinner is already off before parent work runs, so a slow/throwing
-        // parent callback can never leave the explorer stuck in a busy state.
-        if (raiseChanged)
-        {
-            await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
-            await TryInvokeAsync(() => CurrentFolderChanged.InvokeAsync(_currentFolderId));
-        }
     }
 
     public async Task RefreshAsync()
     {
         RequestFolder(_currentFolderId);
-        await ProcessNavigationRequestAsync(raiseChanged: true);
-    }
-
-    public async Task NavigateToFolderAsync(string? folderId)
-    {
-        RequestFolder(folderId);
-        await ProcessNavigationRequestAsync(raiseChanged: true);
+        await ProcessNavigationRequestAsync();
+        await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
     }
 
     /// <summary>
-    /// Programmatically navigates to the parent folder for the item and selects it.
+    /// Navigates internally when no host callback is supplied; otherwise requests
+    /// that the host change <see cref="SelectedFolderId"/>.
     /// </summary>
-    public async Task NavigateToItemAsync(string itemId)
+    public async Task NavigateToFolderAsync(string? folderId)
     {
-        var folderId = GetParentFolderId(itemId);
-
-        if (!string.Equals(folderId, _currentFolderId, StringComparison.Ordinal))
+        var destinationFolderId = string.IsNullOrWhiteSpace(folderId) ? null : folderId;
+        if (FolderNavigationRequested.HasDelegate)
         {
-            await NavigateToFolderAsync(folderId);
+            await TryInvokeAsync(() => FolderNavigationRequested.InvokeAsync(destinationFolderId));
+            return;
         }
 
-        await ApplyItemSelectionAsync(itemId, raiseChanged: true);
+        RequestFolder(destinationFolderId);
+        await ProcessNavigationRequestAsync();
+        await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
     }
 
     private async Task RowClickedAsync(DataGridRowClickEventArgs<FileExplorerItem> args)
