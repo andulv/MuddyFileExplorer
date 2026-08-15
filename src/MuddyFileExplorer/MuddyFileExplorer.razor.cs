@@ -645,22 +645,22 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             _operationText = mode == ClipboardMode.Cut ? "Cut complete" : "Copy complete";
         }
 
-        if (mode == ClipboardMode.Cut)
+        // Prune successful (and cut same-folder no-op) items; keep failed items so the user can retry.
+        var remaining = _clipboard.Items.Where(item => !succeededIds.Contains(item.Id)).ToList();
+        if (remaining.Count == 0)
         {
-            // Prune moved/skipped items; keep failed ones (still dimmed). Clear when none remain.
-            var remaining = _clipboard.Items.Where(item => !succeededIds.Contains(item.Id)).ToList();
-            if (remaining.Count == 0)
+            _clipboard = null;
+            _cutItemIds.Clear();
+            _clipboardItemIds.Clear();
+        }
+        else
+        {
+            _clipboard = _clipboard with { Items = remaining };
+            var remainingIds = remaining.Select(item => item.Id).ToHashSet();
+            _clipboardItemIds.IntersectWith(remainingIds);
+            if (mode == ClipboardMode.Cut)
             {
-                _clipboard = null;
-                _cutItemIds.Clear();
-                _clipboardItemIds.Clear();
-            }
-            else
-            {
-                _clipboard = _clipboard with { Items = remaining };
-                var remainingIds = remaining.Select(item => item.Id).ToHashSet();
                 _cutItemIds.IntersectWith(remainingIds);
-                _clipboardItemIds.IntersectWith(remainingIds);
             }
         }
 

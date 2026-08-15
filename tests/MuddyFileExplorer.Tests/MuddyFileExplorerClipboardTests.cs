@@ -51,7 +51,7 @@ public sealed class MuddyFileExplorerClipboardTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Paste_in_copy_mode_calls_provider_copy_with_current_folder()
+    public async Task Paste_in_copy_mode_calls_provider_copy_and_clears_clipboard_on_success()
     {
         var provider = new RecordingFileExplorerProvider();
         var cut = RenderExplorer(provider, initialFolderId: "Code");
@@ -62,8 +62,7 @@ public sealed class MuddyFileExplorerClipboardTests : IAsyncLifetime
 
         Assert.Equal([("Code/a.cs", "Code")], provider.CopyCalls);
         Assert.Empty(provider.MoveCalls);
-        // Copy keeps the clipboard.
-        Assert.Equal(1, cut.Instance.ClipboardItemCount);
+        Assert.Equal(0, cut.Instance.ClipboardItemCount);
     }
 
     [Fact]
@@ -98,19 +97,24 @@ public sealed class MuddyFileExplorerClipboardTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Copy_paste_can_repeat_because_clipboard_is_kept()
+    public async Task Copy_partial_failure_retains_failed_item_and_prunes_succeeded()
     {
-        var provider = new RecordingFileExplorerProvider();
+        var provider = new RecordingFileExplorerProvider
+        {
+            FailingCopyItemIds = { "Code/a.cs" }
+        };
         var cut = RenderExplorer(provider, initialFolderId: "Code");
 
-        var source = FindItem(cut, "a.cs");
-        await cut.InvokeAsync(() => cut.Instance.CopyAsync(source));
+        var a = FindItem(cut, "a.cs");
+        var sub = FindItem(cut, "Sub");
+        await cut.InvokeAsync(() => cut.Instance.CaptureClipboardForTestAsync(
+            ExplorerComponent.ClipboardMode.Copy, [a, sub]));
 
-        await cut.InvokeAsync(() => cut.Instance.PasteAsync());
-        await cut.InvokeAsync(() => cut.Instance.PasteAsync());
+        await cut.InvokeAsync(() => cut.Instance.PasteAsync(null));
 
-        Assert.Equal(2, provider.CopyCalls.Count);
+        Assert.Equal([("Code/a.cs", null), ("Code/Sub", null)], provider.CopyCalls);
         Assert.Equal(1, cut.Instance.ClipboardItemCount);
+        Assert.Equal(ExplorerComponent.ClipboardMode.Copy, cut.Instance.CurrentClipboardMode);
     }
 
     [Fact]
@@ -162,7 +166,7 @@ public sealed class MuddyFileExplorerClipboardTests : IAsyncLifetime
         await cut.InvokeAsync(() => cut.Instance.PasteAsync());
 
         Assert.Equal([("Code/a.cs", "Code")], provider.CopyCalls);
-        Assert.Equal(1, cut.Instance.ClipboardItemCount);
+        Assert.Equal(0, cut.Instance.ClipboardItemCount);
     }
 
     [Fact]
