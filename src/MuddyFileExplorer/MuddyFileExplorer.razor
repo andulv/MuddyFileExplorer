@@ -5,11 +5,12 @@
         <MudToolBar Dense="@Dense" Class="flex-none gap-1 ps-4 pe-2 muddy-file-explorer-toolbar">
             @if (AllowUpload)
             {
+                @* Each selection uploads immediately; appending would replay earlier selections. *@
                 <MudFileUpload T="IReadOnlyList<IBrowserFile>"
                                Accept="@AcceptedFileTypes"
                                MaxFileSize="@MaxUploadFileSize"
                                MaximumFileCount="@MaximumUploadCount"
-                               AppendMultipleFiles="true"
+                               AppendMultipleFiles="false"
                                DragAndDrop="true"
                                Hidden="true"
                                FilesChanged="QueueUploadsAsync">

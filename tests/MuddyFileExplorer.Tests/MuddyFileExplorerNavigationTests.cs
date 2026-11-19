@@ -100,6 +100,24 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Uploading_in_another_folder_does_not_replay_the_previous_selection()
+    {
+        var provider = new RecordingFileExplorerProvider();
+        var cut = RenderExplorer(provider, initialFolderId: "Code");
+
+        cut.FindComponents<InputFile>()[^1].UploadFiles(
+            InputFileContent.CreateFromText("first", "first.txt"),
+            InputFileContent.CreateFromText("second", "second.txt"));
+        Assert.Equal([("Code", "first.txt"), ("Code", "second.txt")], provider.UploadCalls);
+
+        await cut.InvokeAsync(() => cut.Instance.NavigateToFolderAsync("Code/Sub"));
+        cut.FindComponents<InputFile>()[^1].UploadFiles(
+            InputFileContent.CreateFromText("third", "third.txt"));
+
+        Assert.Equal([("Code", "first.txt"), ("Code", "second.txt"), ("Code/Sub", "third.txt")], provider.UploadCalls);
+    }
+
+    [Fact]
     public async Task Refresh_reloads_current_folder()
     {
         var provider = new RecordingFileExplorerProvider();
@@ -201,6 +219,8 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
 
         public List<(string ItemId, string? DestinationFolderId)> CopyCalls { get; } = [];
 
+        public List<(string? FolderId, string FileName)> UploadCalls { get; } = [];
+
         public Task<FileExplorerFolderListing> ListFolderAsync(string? folderId, CancellationToken cancellationToken = default)
         {
             LoadedFolders.Add(folderId);
@@ -244,8 +264,11 @@ public sealed class MuddyFileExplorerNavigationTests : IAsyncLifetime
             IBrowserFile file,
             long maxAllowedSize,
             IProgress<long>? progress = null,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(FileExplorerOperationResult.Ok());
+            CancellationToken cancellationToken = default)
+        {
+            UploadCalls.Add((parentFolderId, file.Name));
+            return Task.FromResult(FileExplorerOperationResult.Ok());
+        }
 
         private static IReadOnlyList<FileExplorerItem> ItemsFor(string? folderId) =>
             folderId switch
