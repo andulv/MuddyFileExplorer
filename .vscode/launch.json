@@ -5,7 +5,7 @@
       "name": "Start sample application with debugger",
       "type": "coreclr",
       "request": "launch",
-      "program": "${workspaceFolder}/samples/MuddyFileExplorer.Sample/bin/Debug/net10.0/MuddyFileExplorer.Sample.dll",
+      "program": "${workspaceFolder}/samples/MuddyFileExplorer.Sample/bin/Debug/net11.0/MuddyFileExplorer.Sample.dll",
       "cwd": "${workspaceFolder}/samples/MuddyFileExplorer.Sample",
       "stopAtEntry": false,
       "env": {

@@ -3,7 +3,7 @@ type: plan-implementation
 description: "Plan 091 - execute the MuddyFileExplorer .NET 11 upgrade"
 status: active
 created: 2026-11-27T01:54:58+01:00
-updated: 2026-11-27T01:54:58+01:00
+updated: 2026-11-27T02:52:00+01:00
 ---
 # Plan 091 Implementation — .NET 11 Upgrade
 
@@ -19,7 +19,7 @@ Allowed task statuses: not-started, in-progress, blocked, implemented, reviewed,
 
 | Status | Task |
 |---|---|
-| `not-started` | [Task P091-T01: upgrade framework and compatibility](tasks/task091-01-upgrade-net11.md) |
+| `implemented` | [Task P091-T01: upgrade framework and compatibility](tasks/task091-01-upgrade-net11.md) |
 
 ## 2. Task Parallelism
 

@@ -723,10 +723,18 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     private async Task<IJSObjectReference> GetJsModuleAsync()
     {
-        _jsModule ??= await JsRuntime.InvokeAsync<IJSObjectReference>(
-            "import",
-            "./_content/MuddyFileExplorer/muddyFileExplorer.js");
-        return _jsModule;
+        try
+        {
+            _jsModule ??= await JsRuntime.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./_content/MuddyFileExplorer/muddyFileExplorer.js");
+            return _jsModule;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            _jsModule = null;
+            throw;
+        }
     }
 
     /// <summary>
