@@ -13,7 +13,9 @@ A standalone MudBlazor-based file explorer component with a compact list UI. Upl
 
 - Dense MudBlazor file list using `MudDataGrid`
 - Columns for icon, file name, size, type, and modified date
-- Breadcrumb folder navigation
+- Compact header: one line of icon-only actions (upload, new file, new folder, paste,
+  refresh, search) and one line of breadcrumbs
+- Breadcrumb folder navigation that stays on one line and keeps the current folder in view
 - Search/filter box
 - New-file and new-folder actions
 - Upload button and drag-and-drop upload area
@@ -49,6 +51,16 @@ Use the component with an `IFileExplorerProvider` implementation:
                  Dense="true"
                  MultiSelection="true"
                  MaxUploadFileSize="104857600" />
+```
+
+Host controls can be placed at the end of the breadcrumb line, after the folder trail:
+
+```razor
+<MuddyFileExplorer Provider="@FileProvider">
+    <BreadcrumbEndContent>
+        <MudIconButton Icon="@Icons.Material.Filled.Settings" Size="Size.Small" />
+    </BreadcrumbEndContent>
+</MuddyFileExplorer>
 ```
 
 ## Provider Contract

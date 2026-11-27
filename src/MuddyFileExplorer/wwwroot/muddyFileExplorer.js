@@ -26,3 +26,9 @@ export async function openFileFromStream(contentType, contentStreamReference) {
         URL.revokeObjectURL(url);
     }, 60_000);
 }
+
+// Scrolls a horizontal trail (the breadcrumb line) to its end so the current,
+// right-most entry stays visible when the path is longer than the line.
+export function scrollToEnd(element) {
+    element.scrollLeft = element.scrollWidth;
+}

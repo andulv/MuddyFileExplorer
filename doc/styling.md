@@ -9,6 +9,17 @@ The component exposes stable CSS hooks:
 - `muddy-file-explorer-grid`
 - `muddy-file-explorer-folder-icon-link`
 - `muddy-file-explorer-folder-link`
+- `muddy-file-explorer-toolbar` (the action line)
+- `muddy-file-explorer-location` (the breadcrumb line)
+- `muddy-file-explorer-breadcrumbs` (the scrolling folder trail inside it)
+
+For example, to tint the breadcrumb line while some host state applies:
+
+```css
+::deep .muddy-file-explorer-location {
+    background: color-mix(in srgb, var(--mud-palette-success) 12%, transparent);
+}
+```
 
 ## CSS Isolation
 

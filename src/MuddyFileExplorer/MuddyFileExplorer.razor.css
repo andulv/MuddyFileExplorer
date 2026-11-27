@@ -10,34 +10,42 @@
     overflow: hidden;
 }
 
+/* Header: one 36px line of icon-only actions, then the breadcrumb trail. */
 ::deep .muddy-file-explorer-toolbar {
-    container-type: inline-size;
-    container-name: fe-toolbar;
-    min-height: 40px;
+    height: 36px;
 }
 
-::deep .muddy-file-explorer-toolbar .mud-button-root {
-    white-space: nowrap;
-}
-
-::deep .muddy-file-explorer-create-group .mud-button-root {
-    text-transform: none;
-    padding: 3px 9px;
-}
-
-::deep .muddy-file-explorer-create-menu {
-    align-self: auto;
-}
-
-@container fe-toolbar (max-width: 360px) {
-    ::deep .muddy-file-explorer-toolbar .mud-button-root .mud-button-label > :not(.mud-icon-root) {
-        display: none;
-    }
-}
-
+/* The search box takes the free space up to its maximum and hugs the right edge;
+   it may shrink, the icon buttons may not. */
 ::deep .muddy-file-explorer-search {
-    min-width: 160px;
+    flex: 1 1 120px;
+    min-width: 96px;
     max-width: 260px;
+    margin-left: auto;
+}
+
+/* The trail never wraps. A path longer than the line scrolls horizontally without a
+   visible scrollbar; the component scrolls it to its end after each folder change so
+   the current folder stays in view. */
+::deep .muddy-file-explorer-breadcrumbs {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+::deep .muddy-file-explorer-breadcrumbs::-webkit-scrollbar {
+    display: none;
+}
+
+/* The status line stays one line in a narrow pane: the summary gives way with an ellipsis. */
+::deep .muddy-file-explorer-status > .mud-typography {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+::deep .muddy-file-explorer-crumb {
+    font-size: var(--mud-typography-caption-size);
 }
 
 ::deep .muddy-file-explorer-grid {

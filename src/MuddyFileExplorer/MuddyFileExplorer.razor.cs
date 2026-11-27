@@ -24,6 +24,8 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     private Clipboard? _clipboard;
     private readonly HashSet<string> _cutItemIds = [];
     private readonly HashSet<string> _clipboardItemIds = [];
+    private ElementReference _breadcrumbElement;
+    private bool _scrollBreadcrumbsToEnd;
 
     private sealed record NavigationRequest(string? DestinationFolderId);
 
@@ -91,6 +93,13 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     [Parameter]
     public RenderFragment<FileExplorerItem>? CustomRowMenuItems { get; set; }
+
+    /// <summary>
+    /// Host-supplied controls at the end of the breadcrumb line, after the folder trail
+    /// (for example a copy-path button or settings menu). None by default.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? BreadcrumbEndContent { get; set; }
 
     [Parameter]
     public EventCallback<IReadOnlyCollection<FileExplorerItem>> SelectedItemsChanged { get; set; }
@@ -331,6 +340,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         {
             _listing = await Provider.ListFolderAsync(folderId);
             _currentFolderId = _listing.FolderId;
+            _scrollBreadcrumbsToEnd = true;
             _operationText = "Ready";
         }
         catch (Exception ex)
@@ -719,6 +729,28 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         return _jsModule;
     }
 
+    /// <summary>
+    /// Keeps the current folder visible when the trail is longer than the line:
+    /// runs after the render that shows a newly loaded folder.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scrollBreadcrumbsToEnd)
+        {
+            return;
+        }
+
+        _scrollBreadcrumbsToEnd = false;
+        try
+        {
+            await (await GetJsModuleAsync()).InvokeVoidAsync("scrollToEnd", _breadcrumbElement);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            // The trail still works; only the scroll-to-end convenience is lost.
+        }
+    }
+
     private bool HasNoSelection => _selectedItems.Count == 0;
 
     /// <summary>
@@ -1069,7 +1101,16 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     {
         if (_jsModule is not null)
         {
-            await _jsModule.DisposeAsync();
+            try
+            {
+                await _jsModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit is already gone (reload, navigation away); the browser
+                // drops the module with the page, so there is nothing left to release.
+            }
+
             _jsModule = null;
         }
     }
