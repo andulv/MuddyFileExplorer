@@ -238,7 +238,9 @@
                         }
                     </HeaderTemplate>
                     <CellTemplate Context="cell">
-                        <MudMenu Dense="@Dense" Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <MudMenu Dense="@Dense" Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small"
+                                 Disabled="@_busy"
+                                 AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                             @RowMenu(cell.Item)
                         </MudMenu>
                     </CellTemplate>

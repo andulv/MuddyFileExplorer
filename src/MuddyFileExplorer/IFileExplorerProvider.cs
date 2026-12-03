@@ -20,6 +20,12 @@ public interface IFileExplorerProvider
 
     Task<FileExplorerDownloadResult> DownloadAsync(string itemId, CancellationToken cancellationToken = default);
 
+    Task<FileExplorerOperationResult> ExtractAsync(
+        string itemId,
+        string destinationFolderName,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(FileExplorerOperationResult.Fail("Archive extraction is not supported by this provider."));
+
     Task<FileExplorerOperationResult> UploadAsync(
         string? folderId,
         IBrowserFile file,
