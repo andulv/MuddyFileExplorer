@@ -92,6 +92,7 @@
                                Class="muddy-file-explorer-crumb flex-none"
                                StartIcon="@(index == 0 && string.IsNullOrWhiteSpace(folder.Name) ? Icons.Material.Filled.Home : null)"
                                title="@folder.Name"
+                               Disabled="@_busy"
                                OnClick="@(() => NavigateToFolderAsync(folder.Id))">
                         @folder.Name
                     </MudButton>
@@ -153,6 +154,7 @@
                                                Color="@GetIconColor(cell.Item)"
                                                Class="muddy-file-explorer-folder-icon-link"
                                                aria-label="@($"Open {cell.Item.Name}")"
+                                               Disabled="@_busy"
                                                OnClick="@(() => OpenItemAsync(cell.Item))" />
                             </span>
                         }
@@ -172,6 +174,7 @@
                                          Underline="Underline.Hover"
                                          Class="muddy-file-explorer-folder-link"
                                          title="@cell.Item.Name"
+                                         Disabled="@_busy"
                                          OnClick="@(() => OpenItemAsync(cell.Item))">
                                     @cell.Item.Name
                                 </MudLink>

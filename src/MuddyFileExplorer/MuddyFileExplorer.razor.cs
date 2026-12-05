@@ -161,6 +161,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             RequestFolder(SelectedFolderId);
         }
 
+        if (_busy)
+        {
+            return;
+        }
+
         await ProcessNavigationRequestAsync();
 
         if (SelectedItemId is not null
@@ -377,10 +382,23 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     public async Task RefreshAsync()
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         var currentItemId = _currentItem?.Id;
         var selectedItemIds = _selectedItems.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
 
-        await LoadFolderAsync(_currentFolderId);
+        if (_navigationRequest is not null)
+        {
+            await ProcessNavigationRequestAsync();
+        }
+        else
+        {
+            await LoadFolderAsync(_currentFolderId);
+        }
+
         RestoreItemSelection(currentItemId, selectedItemIds);
         await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
     }
@@ -411,6 +429,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     /// </summary>
     public async Task NavigateToFolderAsync(string? folderId)
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         var destinationFolderId = string.IsNullOrWhiteSpace(folderId) ? null : folderId;
         if (FolderNavigationRequested.HasDelegate)
         {
@@ -425,6 +448,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     private async Task RowClickedAsync(DataGridRowClickEventArgs<FileExplorerItem> args)
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         _currentItem = args.Item;
         await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(args.Item));
 
@@ -495,6 +523,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     private async Task OpenItemAsync(FileExplorerItem item)
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         if (item.IsDirectory)
         {
             await NavigateToFolderAsync(item.Id);
@@ -1042,7 +1075,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
         await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs(name, item, result)));
 
-        if (result.Success)
+        if (result.Success || _navigationRequest is not null)
         {
             await RefreshAsync();
         }

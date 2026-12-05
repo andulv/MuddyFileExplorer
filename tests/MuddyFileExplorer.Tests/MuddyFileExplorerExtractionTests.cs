@@ -37,6 +37,24 @@ public sealed class MuddyFileExplorerExtractionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Navigation_is_blocked_while_extraction_is_running()
+    {
+        var provider = new RecordingFileExplorerProvider { BlockExtraction = true };
+        var cut = RenderExplorer(provider);
+        var archive = cut.Instance.Items.Single();
+
+        var pendingExtraction = cut.InvokeAsync(() => cut.Instance.ExtractToFolderAsync(archive, "release"));
+        await provider.ExtractionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await cut.InvokeAsync(() => cut.Instance.NavigateToFolderAsync("another-folder"));
+        Assert.Equal(1, provider.ListCalls);
+
+        provider.ReleaseExtraction.SetResult();
+        Assert.True(await pendingExtraction);
+        Assert.Equal(2, provider.ListCalls);
+    }
+
+    [Fact]
     public async Task Extract_rechecks_the_host_permission_before_calling_provider()
     {
         var provider = new RecordingFileExplorerProvider();
@@ -73,6 +91,14 @@ public sealed class MuddyFileExplorerExtractionTests : IAsyncLifetime
     private sealed class RecordingFileExplorerProvider : IFileExplorerProvider
     {
         public List<(string ItemId, string DestinationFolderName)> ExtractCalls { get; } = [];
+
+        public bool BlockExtraction { get; init; }
+
+        public TaskCompletionSource ExtractionStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource ReleaseExtraction { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int ListCalls { get; private set; }
 
@@ -116,13 +142,19 @@ public sealed class MuddyFileExplorerExtractionTests : IAsyncLifetime
         public Task<FileExplorerDownloadResult> DownloadAsync(string itemId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<FileExplorerOperationResult> ExtractAsync(
+        public async Task<FileExplorerOperationResult> ExtractAsync(
             string itemId,
             string destinationFolderName,
             CancellationToken cancellationToken = default)
         {
             ExtractCalls.Add((itemId, destinationFolderName));
-            return Task.FromResult(FileExplorerOperationResult.Ok());
+            if (BlockExtraction)
+            {
+                ExtractionStarted.SetResult();
+                await ReleaseExtraction.Task.WaitAsync(cancellationToken);
+            }
+
+            return FileExplorerOperationResult.Ok();
         }
 
         public Task<FileExplorerOperationResult> UploadAsync(

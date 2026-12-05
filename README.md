@@ -21,7 +21,6 @@ A standalone MudBlazor-based file explorer component with a compact list UI. Upl
 - Upload button and drag-and-drop upload area
 - Queued uploads with per-file progress
 - Provider-driven download action (files and folders)
-- Extract action for ZIP, TAR, TAR.GZ, and TGZ archives, with a prompted destination folder
 - Context actions for open, extract, rename, cut/copy/paste, delete, and download
 - Status bar for selected item/folder summary
 
@@ -66,7 +65,8 @@ Host controls can be placed at the end of the breadcrumb line, after the folder 
 
 ## Provider Contract
 
-Hosts implement `IFileExplorerProvider` for file operations:
+Hosts implement `IFileExplorerProvider` for file operations. Providers may override
+`ExtractAsync`; its default implementation returns an unsupported result.
 
 - list folder contents
 - create file
