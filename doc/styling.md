@@ -21,6 +21,15 @@ For example, to tint the breadcrumb line while some host state applies:
 }
 ```
 
+## Opt-in touch layout
+
+Set `ResponsiveTouchLayout="true"` on an explorer that should adapt below
+960 CSS pixels. It keeps the same grid and provider operations: search and a
+labelled Actions menu, a parent-folder button, larger row controls, and fewer
+metadata columns on narrow displays. Activating a filename selects and opens
+it; activating a folder name enters it. This setting does not alter the wide
+layout or any explorer that leaves it disabled.
+
 ## CSS Isolation
 
 If the override lives in a global stylesheet, omit `::deep`.

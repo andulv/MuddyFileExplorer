@@ -55,8 +55,14 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     [Parameter]
     public string? SelectedItemId { get; set; }
 
+    private MudFileUpload<IReadOnlyList<IBrowserFile>>? _upload;
+
     [Parameter]
     public bool Dense { get; set; } = true;
+
+    /// <summary>Use larger touch targets and a compact action menu below 960px.</summary>
+    [Parameter]
+    public bool ResponsiveTouchLayout { get; set; }
 
     [Parameter]
     public bool MultiSelection { get; set; } = true;
@@ -406,14 +412,30 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     private async Task RowClickedAsync(DataGridRowClickEventArgs<FileExplorerItem> args)
     {
-        _currentItem = args.Item;
-        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(args.Item));
-
+        await SetCurrentItemAsync(args.Item);
         if (args.MouseEventArgs.Detail >= 2)
         {
             await OpenItemAsync(args.Item);
         }
     }
+
+    private async Task SetCurrentItemAsync(FileExplorerItem item)
+    {
+        _currentItem = item;
+        await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(item));
+    }
+
+    private async Task ActivateTouchItemAsync(FileExplorerItem item)
+    {
+        if (!item.IsDirectory)
+        {
+            await SetCurrentItemAsync(item);
+        }
+
+        await OpenItemAsync(item);
+    }
+
+    private Task OpenUploadPickerAsync() => _upload?.OpenFilePickerAsync() ?? Task.CompletedTask;
 
     private string RowClassFunc(FileExplorerItem item, int rowIndex)
     {

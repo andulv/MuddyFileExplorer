@@ -1,3 +1,95 @@
+.muddy-file-explorer-touch-only { display: none; }
+.muddy-file-explorer-desktop-actions { display: contents; }
+
+@media (max-width: 959.98px) {
+    /* Only opt-in explorers switch controls. The desktop breadcrumb has a
+       MudBlazor display utility, so hiding it needs an equally important rule. */
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-desktop {
+        display: none !important;
+    }
+
+    .muddy-file-explorer-shell--touch .muddy-file-explorer-touch-only { display: block; }
+
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-toolbar {
+        height: auto;
+        min-height: 52px;
+    }
+
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-search {
+        min-width: 0;
+        max-width: none;
+    }
+
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-search input {
+        min-height: 44px;
+        box-sizing: border-box;
+        font-size: 16px;
+    }
+
+    .muddy-file-explorer-shell--touch .muddy-file-explorer-touch-location {
+        display: flex;
+        flex: 1;
+        min-width: 0;
+        align-items: center;
+    }
+
+    .muddy-file-explorer-current-folder {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 0.875rem;
+    }
+
+    /* Size actual MudBlazor buttons, not their menu/tooltip wrappers. */
+    .muddy-file-explorer-shell--touch .muddy-file-explorer-touch-only ::deep .mud-button-root,
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-location .mud-icon-button,
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-grid .mud-icon-button,
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-grid .mud-checkbox .mud-button-root {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-grid.mud-table-dense .mud-table-row {
+        height: 48px;
+    }
+
+    .muddy-file-explorer-item-button {
+        width: 100%;
+        min-height: 44px;
+        padding-block: 4px;
+        text-align: start;
+        cursor: pointer;
+        font: inherit;
+        font-size: 0.9375rem;
+        color: inherit;
+        background: none;
+        border: 0;
+    }
+
+    .muddy-file-explorer-item-button > span {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    .muddy-file-explorer-item-button:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: -2px;
+    }
+
+    @container fe-grid (max-width: 420px) {
+        /* At phone widths leave the name with the space between selection,
+           icon and row actions. Use the column mapping described below. */
+        .muddy-file-explorer-shell--touch ::deep .muddy-file-explorer-grid :is(col, th, td):nth-last-child(n+2):nth-last-child(-n+4) {
+            display: none;
+        }
+    }
+}
+
 .muddy-file-explorer-shell {
     height: 100%;
     min-height: 0;
