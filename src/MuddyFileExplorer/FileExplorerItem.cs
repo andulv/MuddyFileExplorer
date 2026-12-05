@@ -20,6 +20,8 @@ public sealed record FileExplorerItem
 
     public bool CanDownload { get; init; } = true;
 
+    public bool CanExtract { get; init; }
+
     public bool CanRename { get; init; } = true;
 
     public bool CanMove { get; init; } = true;

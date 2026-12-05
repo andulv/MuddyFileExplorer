@@ -21,7 +21,7 @@ A standalone MudBlazor-based file explorer component with a compact list UI. Upl
 - Upload button and drag-and-drop upload area
 - Queued uploads with per-file progress
 - Provider-driven download action (files and folders)
-- Context actions for open, rename, cut/copy/paste, delete, and download
+- Context actions for open, extract, rename, cut/copy/paste, delete, and download
 - Status bar for selected item/folder summary
 
 ## Usage
@@ -65,7 +65,8 @@ Host controls can be placed at the end of the breadcrumb line, after the folder 
 
 ## Provider Contract
 
-Hosts implement `IFileExplorerProvider` for file operations:
+Hosts implement `IFileExplorerProvider` for file operations. Providers may override
+`ExtractAsync`; its default implementation returns an unsupported result.
 
 - list folder contents
 - create file
@@ -75,7 +76,13 @@ Hosts implement `IFileExplorerProvider` for file operations:
 - copy item (recursive folder copy; auto-renames on name conflict)
 - delete item
 - download item (file stream or folder zip stream)
+- extract a supported archive into a new sibling folder (`ExtractAsync`)
 - upload file with progress
+
+Archive support is opt-in per item through `FileExplorerItem.CanExtract`; use
+`FileExplorerArchiveFormats.IsSupported` to classify `.zip`, `.tar`, `.tar.gz`,
+and `.tgz` files. The component's `AllowExtract` parameter controls the action for
+the whole explorer and defaults to `true`.
 
 `move` and `copy` never overwrite: when the destination already has an item with
 the same name they auto-rename (for example `x.txt` → `x (2).txt`). `copy`

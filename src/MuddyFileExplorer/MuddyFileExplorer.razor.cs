@@ -20,6 +20,8 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     private string? _currentFolderId;
     private FileExplorerItem? _currentItem;
     private bool _initialized;
+    private readonly CancellationTokenSource _lifetimeCancellation = new();
+    private bool _disposed;
     private NavigationRequest? _navigationRequest;
     private Clipboard? _clipboard;
     private readonly HashSet<string> _cutItemIds = [];
@@ -72,6 +74,9 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     [Parameter]
     public bool AllowDownload { get; set; } = true;
+
+    [Parameter]
+    public bool AllowExtract { get; set; } = true;
 
     [Parameter]
     public bool AllowRename { get; set; } = true;
@@ -162,6 +167,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             RequestFolder(SelectedFolderId);
         }
 
+        if (_busy)
+        {
+            return;
+        }
+
         await ProcessNavigationRequestAsync();
 
         if (SelectedItemId is not null
@@ -212,8 +222,13 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         }
     }
 
-    private static async Task TryInvokeAsync(Func<Task> action)
+    private async Task TryInvokeAsync(Func<Task> action)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         try
         {
             await action();
@@ -285,6 +300,15 @@ public partial class MuddyFileExplorer : IAsyncDisposable
             builder.AddAttribute(sequence++, "Icon", Icons.Material.Filled.Download);
             builder.AddAttribute(sequence++, "Label", "Download");
             builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => DownloadAsync(item)));
+            builder.CloseComponent();
+        }
+
+        if (AllowExtract && item.CanExtract)
+        {
+            builder.OpenComponent<MudMenuItem>(sequence++);
+            builder.AddAttribute(sequence++, "Icon", Icons.Material.Filled.Unarchive);
+            builder.AddAttribute(sequence++, "Label", "Extract");
+            builder.AddAttribute(sequence++, "OnClick", EventCallback.Factory.Create<MouseEventArgs>(this, () => ExtractAsync(item)));
             builder.CloseComponent();
         }
 
@@ -364,10 +388,23 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     public async Task RefreshAsync()
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         var currentItemId = _currentItem?.Id;
         var selectedItemIds = _selectedItems.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
 
-        await LoadFolderAsync(_currentFolderId);
+        if (_navigationRequest is not null)
+        {
+            await ProcessNavigationRequestAsync();
+        }
+        else
+        {
+            await LoadFolderAsync(_currentFolderId);
+        }
+
         RestoreItemSelection(currentItemId, selectedItemIds);
         await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
     }
@@ -398,6 +435,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     /// </summary>
     public async Task NavigateToFolderAsync(string? folderId)
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         var destinationFolderId = string.IsNullOrWhiteSpace(folderId) ? null : folderId;
         if (FolderNavigationRequested.HasDelegate)
         {
@@ -412,6 +454,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     private async Task RowClickedAsync(DataGridRowClickEventArgs<FileExplorerItem> args)
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         await SetCurrentItemAsync(args.Item);
         if (args.MouseEventArgs.Detail >= 2)
         {
@@ -427,6 +474,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     private async Task ActivateTouchItemAsync(FileExplorerItem item)
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         if (!item.IsDirectory)
         {
             await SetCurrentItemAsync(item);
@@ -498,6 +550,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     private async Task OpenItemAsync(FileExplorerItem item)
     {
+        if (_busy || _disposed)
+        {
+            return;
+        }
+
         if (item.IsDirectory)
         {
             await NavigateToFolderAsync(item.Id);
@@ -551,6 +608,39 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         _selectedItems.Add(item);
         await TryInvokeAsync(() => CurrentItemChanged.InvokeAsync(item));
         await TryInvokeAsync(() => SelectedItemsChanged.InvokeAsync(_selectedItems));
+    }
+
+    private async Task ExtractAsync(FileExplorerItem item)
+    {
+        var destinationFolderName = await PromptForNameAsync(
+            "Extract archive",
+            "Destination folder",
+            FileExplorerArchiveFormats.GetDefaultDestinationFolderName(item.Name));
+        if (string.IsNullOrWhiteSpace(destinationFolderName))
+        {
+            return;
+        }
+
+        await ExtractToFolderAsync(item, destinationFolderName);
+    }
+
+    internal async Task<bool> ExtractToFolderAsync(FileExplorerItem item, string destinationFolderName)
+    {
+        if (_disposed || !AllowExtract || !item.CanExtract || item.IsDirectory)
+        {
+            return false;
+        }
+
+        var success = await RunOperationAsync(
+            "Extract",
+            item,
+            () => Provider.ExtractAsync(item.Id, destinationFolderName, _lifetimeCancellation.Token));
+        if (success)
+        {
+            await SelectItemByNameAsync(destinationFolderName, isDirectory: true);
+        }
+
+        return success;
     }
 
     private async Task RenameAsync(FileExplorerItem item)
@@ -985,6 +1075,11 @@ public partial class MuddyFileExplorer : IAsyncDisposable
                 _error = result.Message;
             }
         }
+        catch (OperationCanceledException)
+        {
+            result = FileExplorerOperationResult.Fail("Operation canceled.");
+            _error = result.Message;
+        }
         catch (Exception ex)
         {
             result = FileExplorerOperationResult.Fail(ex.Message);
@@ -993,13 +1088,21 @@ public partial class MuddyFileExplorer : IAsyncDisposable
         finally
         {
             _busy = false;
-            await InvokeAsync(StateHasChanged);
+            if (!_disposed)
+            {
+                await InvokeAsync(StateHasChanged);
+            }
         }
 
         _operationText = result.Success ? $"{name} complete" : $"{name} failed";
+        if (_disposed)
+        {
+            return result.Success;
+        }
+
         await TryInvokeAsync(() => OperationCompleted.InvokeAsync(new FileExplorerOperationEventArgs(name, item, result)));
 
-        if (result.Success)
+        if (result.Success || _navigationRequest is not null)
         {
             await RefreshAsync();
         }
@@ -1129,6 +1232,13 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (!_disposed)
+        {
+            _disposed = true;
+            _lifetimeCancellation.Cancel();
+            _lifetimeCancellation.Dispose();
+        }
+
         if (_jsModule is not null)
         {
             try

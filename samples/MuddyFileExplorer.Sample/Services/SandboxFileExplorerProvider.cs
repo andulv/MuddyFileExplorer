@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -58,7 +59,8 @@ public sealed class SandboxFileExplorerProvider(
                 Type = GetFileType(info.Extension),
                 ContentType = GetContentType(info.Extension),
                 ModifiedAt = info.LastWriteTimeUtc,
-                CanDownload = true
+                CanDownload = true,
+                CanExtract = FileExplorerArchiveFormats.IsSupported(info.Name)
             });
         }
 
@@ -261,6 +263,74 @@ public sealed class SandboxFileExplorerProvider(
         }
 
         throw new InvalidOperationException("Could not resolve a unique name.");
+    }
+
+    public async Task<FileExplorerOperationResult> ExtractAsync(
+        string itemId,
+        string destinationFolderName,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var source = ResolvePath(itemId);
+            var name = CleanName(destinationFolderName);
+            var parent = Path.GetDirectoryName(source) ?? _rootPath;
+            var destination = ResolveChild(parent, name);
+            if (File.Exists(destination) || Directory.Exists(destination))
+            {
+                return FileExplorerOperationResult.Fail("An item with that name already exists.");
+            }
+
+            if (!File.Exists(source) || !FileExplorerArchiveFormats.IsSupported(Path.GetFileName(source)))
+            {
+                return FileExplorerOperationResult.Fail("The item is not a supported archive.");
+            }
+
+            var temporary = Path.Combine(parent, $".extract-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(temporary);
+            try
+            {
+                if (source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    ZipFile.ExtractToDirectory(source, temporary, overwriteFiles: false);
+                }
+                else
+                {
+                    await using var archive = File.OpenRead(source);
+                    if (source.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
+                        || source.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await using var gzip = new GZipStream(archive, CompressionMode.Decompress);
+                        TarFile.ExtractToDirectory(gzip, temporary, overwriteFiles: false);
+                    }
+                    else
+                    {
+                        TarFile.ExtractToDirectory(archive, temporary, overwriteFiles: false);
+                    }
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                Directory.Move(temporary, destination);
+            }
+            catch
+            {
+                try { Directory.Delete(temporary, recursive: true); } catch { }
+                throw;
+            }
+
+            logger.LogInformation("Archive extracted: {Source} → {Destination}", source, destination);
+            return FileExplorerOperationResult.Ok($"Archive extracted to '{name}'.");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Archive extraction failed: {ItemId}", itemId);
+            return FileExplorerOperationResult.Fail(ex.Message);
+        }
     }
 
     public Task<FileExplorerOperationResult> DeleteAsync(string itemId, CancellationToken cancellationToken = default)
@@ -495,7 +565,7 @@ public sealed class SandboxFileExplorerProvider(
         ".pdf" => "PDF",
         ".md" or ".markdown" => "Markdown",
         ".txt" or ".log" => "Text",
-        ".zip" or ".gz" or ".tar" => "Archive",
+        ".zip" or ".gz" or ".tar" or ".tgz" => "Archive",
         ".csv" or ".xlsx" => "Spreadsheet",
         ".cs" or ".razor" or ".json" or ".xml" or ".js" or ".ts" => "Code",
         _ => "File"
