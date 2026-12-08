@@ -147,10 +147,6 @@
     container-name: fe-grid;
 }
 
-::deep .muddy-file-explorer-grid .muddy-file-explorer-selection-header {
-    min-height: 0;
-}
-
 ::deep .muddy-file-explorer-grid table {
     width: 100%;
     table-layout: auto;

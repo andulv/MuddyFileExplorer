@@ -62,7 +62,7 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     [Parameter]
     public bool Dense { get; set; } = true;
 
-    /// <summary>Use larger touch targets and a compact action menu below 960px.</summary>
+    /// <summary>Use larger touch targets and a compact location line below 960px.</summary>
     [Parameter]
     public bool ResponsiveTouchLayout { get; set; }
 
@@ -111,6 +111,13 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     /// </summary>
     [Parameter]
     public RenderFragment? BreadcrumbEndContent { get; set; }
+
+    /// <summary>
+    /// Host-supplied menu items at the end of the toolbar overflow menu, after the
+    /// selection actions (for example filespace settings). None by default.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? MenuEndContent { get; set; }
 
     [Parameter]
     public EventCallback<IReadOnlyCollection<FileExplorerItem>> SelectedItemsChanged { get; set; }
@@ -486,8 +493,6 @@ public partial class MuddyFileExplorer : IAsyncDisposable
 
         await OpenItemAsync(item);
     }
-
-    private Task OpenUploadPickerAsync() => _upload?.OpenFilePickerAsync() ?? Task.CompletedTask;
 
     private string RowClassFunc(FileExplorerItem item, int rowIndex)
     {
@@ -872,6 +877,12 @@ public partial class MuddyFileExplorer : IAsyncDisposable
     }
 
     private bool HasNoSelection => _selectedItems.Count == 0;
+
+    // The overflow menu exists only when it has something to offer: selection actions
+    // (multi-selection explorers that allow them) or host-supplied items.
+    private bool ShowOverflowMenu =>
+        (MultiSelection && (AllowDownload || AllowCut || AllowCopy || AllowDelete))
+        || MenuEndContent is not null;
 
     /// <summary>
     /// Deletes every selected item that allows deletion, after a single confirmation.
